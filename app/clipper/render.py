@@ -77,6 +77,12 @@ def tweak_filter(t):
         cy = min(1.0, max(0.0, float(t.get("cy", 0.5))))
         parts.append(f"crop=trunc(iw/{z:.4f}/2)*2:trunc(ih/{z:.4f}/2)*2:"
                      f"(iw-ow)*{cx:.3f}:(ih-oh)*{cy:.3f}")
+    rot = max(-3.0, min(3.0, float(t.get("rot") or 0)))
+    if abs(rot) > 0.05:
+        # лёгкий наклон кадра; края обрезаем, чтобы не было чёрных углов
+        a = f"({rot:.3f}*PI/180)"
+        k = f"(cos(abs{a})+sin(abs{a})*max(iw/ih\\,ih/iw))"
+        parts.append(f"rotate={a}:c=black,crop=trunc(iw/{k}/2)*2:trunc(ih/{k}/2)*2")
     bri = max(-0.15, min(0.15, float(t.get("bri") or 0)))
     con = max(0.8, min(1.25, float(t.get("con") or 1)))
     sat = max(0.7, min(1.4, float(t.get("sat") or 1)))
@@ -239,15 +245,24 @@ def line_chars(fmt):
     return 40 if fmt == "horizontal" else 20
 
 
-def build_ass(words, style, out_w, out_h, fmt, top_h=None, subs_y=None):
-    """words — уже в секундах готового клипа. subs_y — где стоять строке (доля высоты, центр), если задано."""
+def _ass_col(rgb, alpha="00"):
+    """'FFE500' (RGB) → '&H0000E5FF' (ASS: AABBGGRR)."""
+    rgb = (str(rgb or "FFFFFF").lstrip("#") + "FFFFFF")[:6]
+    return f"&H{alpha}{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}".upper()
+
+
+def build_ass(words, style, out_w, out_h, fmt, top_h=None, subs_y=None, look=None):
+    """words — уже в секундах готового клипа. subs_y — где стоять строке (доля высоты, центр), если задано.
+    look — внешний вид для уникализации: {"color", "hl", "outline", "box", "size", "chars", "upper", "shadow"}."""
     if not words or style == "off":
         return None
-    caps = style in ("caps", "tiktok")
+    look = look if isinstance(look, dict) else {}
+    caps = style in ("caps", "tiktok") if look.get("upper") is None else bool(look["upper"])
     if fmt == "horizontal" or (fmt == "original" and out_w > out_h):
         fs = int(out_h * (0.056 if style == "classic" else 0.064))
     else:
         fs = int(out_w * (0.064 if style == "classic" else 0.074))
+    fs = int(fs * max(0.7, min(1.4, float(look.get("size") or 1.0))))
     if subs_y is not None:
         margin = max(10, int(out_h * (1 - float(subs_y)) - fs * 0.6))
     elif fmt == "vertical":
@@ -256,18 +271,26 @@ def build_ass(words, style, out_w, out_h, fmt, top_h=None, subs_y=None):
         margin = int(out_h - top_h - fs * 0.55)
     else:
         margin = int(out_h * 0.07)
+    prim = _ass_col(look.get("color") or "FFFFFF")
+    box = bool(look.get("box"))
+    outc = _ass_col(look.get("outline") or "000000", "30" if box else "00")
+    bstyle = 3 if box else 1
+    outw = max(6, fs // 6) if box else max(3, int(fs / 14 * float(look.get("ow") or 1.0)))
+    shadow = int(look["shadow"]) if look.get("shadow") is not None else (2 if style == "classic" else 0)
+    hl = _ass_col(look.get("hl") or "FFE500")
     head = (
         "[Script Info]\nScriptType: v4.00+\n"
         f"PlayResX: {out_w}\nPlayResY: {out_h}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Main,{FONT_NAME},{fs},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,"
-        f"{max(3, fs // 14)},{2 if style == 'classic' else 0},2,60,60,{margin},1\n\n"
+        f"Style: Main,{FONT_NAME},{fs},{prim},{prim},{outc},&H64000000,1,0,0,0,100,100,0,0,{bstyle},"
+        f"{outw},{shadow},2,60,60,{margin},1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     ev = []
-    for g in group_lines(words, line_chars(fmt) if style == "classic" else 16):
+    chars = int(look.get("chars") or 0) or (line_chars(fmt) if style == "classic" else 16)
+    for g in group_lines(words, chars):
         toks = [_ass_escape(w["word"].strip()) for w in g]
         if caps:
             toks = [t.upper() for t in toks]
@@ -280,7 +303,7 @@ def build_ass(words, style, out_w, out_h, fmt, top_h=None, subs_y=None):
             wb = g[k + 1]["start"] if k + 1 < len(g) else b
             if wb - wa < 0.05:
                 continue
-            parts = [(r"{\c&H00E5FF&\fscx112\fscy112}" + t + r"{\r}") if j == k else t for j, t in enumerate(toks)]
+            parts = [("{\\c&H" + hl[4:] + "&\\fscx112\\fscy112}" + t + r"{\r}") if j == k else t for j, t in enumerate(toks)]
             ev.append(f"Dialogue: 0,{_ass_time(wa)},{_ass_time(wb)},Main,,0,0,0,,{' '.join(parts)}")
     return head + "\n".join(ev) + "\n"
 
@@ -680,13 +703,24 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             f.append(f"[{last}]scale=w='trunc(iw*{z}/2)*2':h='trunc(ih*{z}/2)*2':eval=frame,crop={out_w}:{out_h}[zm]")
             last = "zm"
 
+        intro = o.get("intro") or "none"
+        if intro == "fade":        # из чёрного
+            f.append(f"[{last}]fade=t=in:st=0:d=0.45[it]")
+            last = "it"
+        elif intro == "flash":     # вспышка
+            f.append(f"[{last}]fade=t=in:st=0:d=0.3:color=white[it]")
+            last = "it"
+        elif intro == "zoom":      # начинается приближенным и плавно отъезжает
+            z = "(1+0.12*pow(max(0\\,1-t/0.7)\\,2))"
+            f.append(f"[{last}]scale=w='trunc(iw*{z}/2)*2':h='trunc(ih*{z}/2)*2':eval=frame,crop={out_w}:{out_h}[it]")
+            last = "it"
         if wm:
             pos = {"tl": "30:30", "tr": "W-w-30:30", "bl": "30:H-h-30", "br": "W-w-30:H-h-30"}.get(o["wm_pos"], "W-w-30:30")
             f.append(f"[{w_idx}:v]scale={int(out_w * 0.17)}:-1,format=rgba,colorchannelmixer=aa=0.85[wm];"
                      f"[{last}][wm]overlay={pos}[wmo]")
             last = "wmo"
 
-        ass = build_ass(rel_words, o["subs_style"], out_w, out_h, fmt, top_h, o.get("subs_y"))
+        ass = build_ass(rel_words, o["subs_style"], out_w, out_h, fmt, top_h, o.get("subs_y"), o.get("sub_look"))
         if ass:
             with open(os.path.join(tmp, "subs.ass"), "w", encoding="utf-8") as fh:
                 fh.write(ass)
