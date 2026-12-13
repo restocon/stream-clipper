@@ -1210,12 +1210,15 @@
 </div>
 
 <div id="pageLoc" class="page">
-  <div class="phead"><div class="pi">🌍</div><div><h1>Локализация</h1><p>То же видео тем же голосом — на языке нужной страны, с субтитрами и уникальными вариациями</p></div></div>
+  <div class="phead"><div class="pi">🌍</div><div><h1>Локализация</h1><p>То же видео — на языке нужной страны, с новой озвучкой, субтитрами и уникальными вариациями</p></div></div>
   <div class="card">
-    <div class="lsteps"><span>1. Видео на любом языке</span><span>2. Страна</span><span>3. Тот же голос на новом языке</span><span>4. Новые субтитры</span><span>5. N уникальных вариаций</span></div>
+    <div class="lsteps"><span>1. Видео на любом языке</span><span>2. Страна</span><span>3. Озвучка на новом языке</span><span>4. Новые субтитры</span><span>5. N уникальных вариаций</span></div>
     <div class="lgrid">
       <div class="field full"><label>Видео, которое нужно локализовать</label>
         <div class="inline"><input id="lPath" type="text" placeholder="Путь к видео на компьютере"><button class="btn small" onclick="locPick()">📁 Выбрать видео…</button></div></div>
+      <div class="field full"><label>Способ озвучки</label><select id="lMode" onchange="drawLoc()">
+        <option value="tts">💸 Дёшево: перевожу текст и озвучиваю готовым голосом — ≈0,5 кредита за символ (минута ≈ 500–700 кредитов)</option>
+        <option value="dub">💎 Дорого: дубляж ElevenLabs тем же голосом стримера — ≈22 000 кредитов за минуту</option></select></div>
       <div class="field"><label>Страна — под неё будет язык и акцент</label><select id="lCountry" onchange="drawLoc()"></select></div>
       <div class="field"><label>Сколько уникальных вариаций сделать</label><input id="lCount" type="number" min="0" max="50" value="5" oninput="drawLoc()"></div>
       <div class="field"><label>Субтитры на новом языке</label><select id="lSubs">
@@ -1225,9 +1228,16 @@
       <div class="field"><label>Язык оригинала</label><select id="lSrcLang">
         <option value="">Определить самому</option><option value="ru">Русский</option><option value="uk">Украинский</option><option value="en">Английский</option>
         <option value="kk">Казахский</option><option value="es">Испанский</option><option value="pt">Португальский</option></select></div>
-      <div class="field"><label>Похожесть голоса на оригинал</label><select id="lClone">
+      <div class="field only-tts"><label>Голос <a href="#" class="hint" style="margin-left:6px" onclick="event.preventDefault();loadVoices(true)">↻ обновить список</a></label><select id="lVoice"></select></div>
+      <div class="field only-tts"><label>Качество голоса</label><select id="lQual">
+        <option value="eco">Эконом — Flash v2.5, 0,5 кредита за символ</option><option value="hq">Лучше — Multilingual v2, 1 кредит за символ</option></select></div>
+      <div class="field only-tts"><label>Звуки игры и музыка</label><select id="lBg">
+        <option value="1">Оставить — голос стримера уберёт нейросеть на компьютере</option><option value="0">Убрать весь старый звук, только новая озвучка</option></select></div>
+      <div class="field only-tts"><label>Перевод</label><select id="lAi">
+        <option value="1">Claude, если есть ключ в настройках, иначе Google</option><option value="0">Только Google Translate (бесплатно)</option></select></div>
+      <div class="field only-dub"><label>Похожесть голоса на оригинал</label><select id="lClone">
         <option value="5">Мягко — чище звучит на новом языке</option><option value="7" selected>Обычно</option><option value="10">Максимально похоже</option></select></div>
-      <div class="field full"><label>Ключ ElevenLabs — сервис, который озвучивает тем же голосом (elevenlabs.io → Профиль → API Keys)</label>
+      <div class="field full"><label>Ключ ElevenLabs — сервис, который озвучивает (elevenlabs.io → Developers → API Keys)</label>
         <input id="lKey" type="password" placeholder="Вставь ключ один раз — программа его запомнит" autocomplete="off"></div>
     </div>
     <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:16px">
@@ -1236,7 +1246,7 @@
       <label class="opt"><input type="checkbox" class="cb" id="lEnds" checked><span class="sw"></span> Разные концовки</label>
       <label class="opt"><input type="checkbox" class="cb" id="lAssets"><span class="sw"></span> Мой водяной знак и музыка</label>
     </div>
-    <div class="hint" style="margin-top:12px">Фоновая музыка и звуки сохраняются, меняется только речь. Хуки и концовки пишутся на языке страны. Озвучку делает ElevenLabs — она расходует кредиты твоего аккаунта, примерно по длине видео. Клонировать голос можно, только если у тебя есть на это право.</div>
+    <div class="hint" style="margin-top:12px" id="lHint"></div>
     <div class="mfoot" style="align-items:center"><label class="opt" style="margin-right:auto;white-space:nowrap"><input type="checkbox" class="cb" id="lStrip" onchange="$('strip_meta').checked=this.checked;saveSet()"><span class="sw"></span> 🧹 Убрать метаданные</label>
       <span class="rtotal" id="lTotal"></span><button class="btn primary" id="lGo" onclick="runLoc()">🌍 Локализовать</button></div>
   </div>
@@ -1835,9 +1845,26 @@ function initLoc() {
   $("lStrip").checked = $("strip_meta").checked;
   $("lKey").placeholder = S && S.settings && S.settings.eleven_key ? "Ключ сохранён — можно не вводить заново" : "Вставь ключ один раз — программа его запомнит";
   drawLoc();
+  loadVoices();
 }
 async function locPick() { const r = await api("/api/pick", { kind: "video" }); if (r.path) $("lPath").value = r.path; }
+let VOICES_LOADED = false;
+async function loadVoices(force) {
+  if (VOICES_LOADED && !force) return;
+  VOICES_LOADED = true;
+  const r = await api("/api/eleven_voices");
+  const cur = $("lVoice").value || r.voice || "";
+  $("lVoice").innerHTML = (r.voices || []).map(v => `<option value="${esc(v.id)}">${esc(v.name)}${v.desc ? " — " + esc(v.desc) : ""}</option>`).join("");
+  if (cur && [...$("lVoice").options].some(o => o.value === cur)) $("lVoice").value = cur;
+  if (r.mode && !$("lMode").dataset.set) { $("lMode").value = r.mode; $("lMode").dataset.set = "1"; drawLoc(); }
+}
 function drawLoc() {
+  const tts = $("lMode").value !== "dub";
+  document.querySelectorAll("#pageLoc .only-tts").forEach(e => e.style.display = tts ? "" : "none");
+  document.querySelectorAll("#pageLoc .only-dub").forEach(e => e.style.display = tts ? "none" : "");
+  $("lHint").textContent = tts
+    ? "В ElevenLabs уходит только переведённый текст, не видео — поэтому в 25–50 раз дешевле. Речь распознаётся и голос стримера убирается прямо на компьютере, бесплатно; звуки игры и музыка остаются. Перед озвучкой программа покажет в журнале, сколько кредитов уйдёт, и остановится, если их не хватает. Хуки и концовки пишутся на языке страны."
+    : "ElevenLabs сам разделяет голос и фон, переводит и озвучивает тем же голосом стримера. Очень дорого: примерно 22 000 кредитов за минуту видео. Клонировать голос можно, только если у тебя есть на это право.";
   const n = Math.max(0, Math.min(50, Math.round(+$("lCount").value || 0))) + ($("lClean").checked ? 1 : 0);
   $("lTotal").innerHTML = `будет <b>${n}</b> видео`;
   try { localStorage.setItem("cf_loc_country", $("lCountry").value); } catch (e) {}
@@ -1849,8 +1876,11 @@ async function runLoc() {
   const r = await api("/api/localize", { path, country: $("lCountry").value, count: Math.max(0, Math.min(50, Math.round(+$("lCount").value || 0))),
     subs_style: $("lSubs").value, cover_old: $("lCover").value !== "off", cover_mode: $("lCover").value, source_lang: $("lSrcLang").value,
     cloning: +$("lClone").value, keep_clean: $("lClean").checked, rand_hooks: $("lHooks").checked, rand_ends: $("lEnds").checked,
-    use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked, eleven_key: $("lKey").value.trim() });
+    use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked, eleven_key: $("lKey").value.trim(),
+    mode: $("lMode").value, voice: $("lVoice").value, tts_quality: $("lQual").value, keep_bg: $("lBg").value === "1",
+    ai_translate: $("lAi").value === "1" });
   if (r.error) { alert(r.error); return; }
+  if ($("lKey").value.trim()) setTimeout(() => loadVoices(true), 1500);
   $("lKey").value = ""; $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; refresh(); setTimeout(goWork, 300);
 }
 // ---------- «НЕ ЗАХОДИТЬ!!!» ----------
