@@ -39,6 +39,7 @@ os.environ["PYTHONIOENCODING"] = "utf-8"
 sys.path.insert(0, APP_DIR)
 from clipper import Config, run as run_pipeline  # noqa: E402
 from clipper import utils  # noqa: E402
+utils.install_ca()
 from clipper.downloader import UserFacingError  # noqa: E402
 from version import VERSION  # noqa: E402
 import update_check  # noqa: E402
@@ -78,6 +79,8 @@ DEFAULTS = {
     "strip_meta": True,      # убирать метаданные из готовых клипов
     "theme": "jungle",       # оформление: jungle | ocean | space | sunset | graphite
     "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
+    "eleven_voice": "",      # голос для дешёвой локализации (id готового голоса ElevenLabs)
+    "loc_mode": "tts",       # локализация: tts — текст + готовый голос (дёшево) | dub — дубляж с клоном голоса (дорого)
     "sidebar": "open",       # меню слева: open | mini
 }
 THEMES = ("jungle", "ocean", "space", "sunset", "graphite")
@@ -112,6 +115,11 @@ state = {
     "queue": [], "task": None, "result": None,
 }
 last_seen = {"t": time.time()}
+
+
+def _set_progress(progress):
+    with state_lock:
+        state["progress"] = progress
 
 
 def _on_log(msg, progress=None):
@@ -407,7 +415,9 @@ def random_variants(base, n, rnd=None):
         i = len(out)
         v = dict(base)
         v["speed"] = rnd.choice([0.9, 0.95, 1.0, 1.05, 1.1, 1.15])
-        v["rotate"] = "hflip" if rnd.random() < 0.5 else "none"
+        # вшитый текст, который не закрываем, при отражении стал бы задом наперёд — тогда не отражаем
+        v["rotate"] = "hflip" if (rnd.random() < 0.5 and not base.get("no_flip")) else "none"
+        v.pop("no_flip", None)
         v["look"] = rnd.choice(["none", "none", "warm", "cool", "cinema", "vivid", "retro"])
         v["radius"] = rnd.choice([0, 0, 0, 16, 24, 36])
         v["vignette"] = rnd.random() < 0.3
@@ -605,15 +615,30 @@ def localize_job(req):
             state["queue"][0]["status"] = "run"
             state["title"] = f"{name} → {cname}"
         _on_log(f"Локализую под страну «{cname}» ({target})…", 0.01)
-        flac, vtt = localize.dub(path, target, (settings.get("eleven_key") or "").strip(), work,
-                                 source_lang=req.get("source_lang") or None,
-                                 cloning_strength=int(req.get("cloning") or 7),
-                                 on_progress=lambda p: _on_log(f"Озвучка «{cname}»: ElevenLabs работает…", p * 0.5))
+        ekey = (settings.get("eleven_key") or "").strip()
         dubbed = os.path.join(work, f"{_safe_name(name, 40)}_{target}.mp4")
-        localize.mux(path, flac, dubbed)
+        if (req.get("mode") or "tts") == "dub":
+            flac, vtt = localize.dub(path, target, ekey, work,
+                                     source_lang=req.get("source_lang") or None,
+                                     cloning_strength=int(req.get("cloning") or 7),
+                                     on_progress=lambda p: _on_log(f"Озвучка «{cname}»: ElevenLabs работает…", p * 0.5))
+            localize.mux(path, flac, dubbed)
+            words = localize.vtt_words(vtt)
+        else:
+            from clipper import voiceover
+            _on_log("Распознаю речь в видео…", 0.02)
+            src = analyze(path, work, settings["quality"] if settings.get("quality") not in (None, "", "off") else "small",
+                          req.get("source_lang") or None, True)
+            ai_key = (settings.get("api_key") or "").strip() if req.get("ai_translate", True) else ""
+            audio, words = voiceover.voiceover(
+                path, _load_words(src), target, cname, ekey, work, os.path.join(DATA, "models"),
+                voice=req.get("voice") or settings.get("eleven_voice") or None, quality=req.get("tts_quality") or "eco",
+                src_lang=req.get("source_lang") or None, ai_key=ai_key or None, ai_model=Config().llm_model,
+                keep_bg=req.get("keep_bg", True),
+                on_progress=lambda p: _set_progress(0.05 + p * 0.45))
+            localize.mux(path, audio, dubbed)
         _on_log("Озвучка готова. Готовлю видео…", 0.5)
         info = analyze(dubbed, work, "small", None, False)
-        words = localize.vtt_words(vtt)
         with open(info["words_file"], "w", encoding="utf-8") as fh:
             json.dump(words, fh, ensure_ascii=False)
         if not words and subs != "off":
@@ -627,6 +652,10 @@ def localize_job(req):
             base["cover"] = {"y0": band[0], "y1": band[1], "mode": req.get("cover_mode") or "blur"}
             base["subs_y"] = (band[0] + band[1]) / 2
             _on_log("Нашла старые субтитры — закрою их и поставлю новые на том же месте")
+        elif band:
+            base["no_flip"] = True
+            _on_log("⚠ В видео есть вшитые старые субтитры, а закрывать их выключено — они останутся на старом языке. "
+                    "Варианты не будут отзеркаливаться, чтобы текст не перевернулся")
         jobs = []
         if req.get("keep_clean", True):
             jobs.append(("clean", dict(base)))
@@ -739,6 +768,8 @@ def own_batch_job(paths, req):
                 base_opts["inserts"] = inserts_for(req.get("inserts"), path)
                 mode = req.get("cover_mode", "blur")
                 band = info.get("band")
+                if band and mode == "off":
+                    base_opts["no_flip"] = True
                 if band and mode != "off":
                     base_opts["cover"] = {"y0": band[0], "y1": band[1], "mode": mode}
                     if req.get("same_place", True):
@@ -752,7 +783,10 @@ def own_batch_job(paths, req):
                     if v:
                         o.update({k: v[k] for k in OWN_KEYS if k in v and k not in ("cover", "inserts")
                                   and not (k == "subs_y" and "subs_y" in base_opts)})
+                        if base_opts.get("no_flip") and o.get("rotate") == "hflip":
+                            o["rotate"] = "none"
                         use_assets = v.get("use_assets", use_assets)
+                    o.pop("no_flip", None)
                     if use_assets:
                         for k in ("watermark", "wm_pos", "music", "music_vol"):
                             o[k] = settings.get(k)
@@ -1471,6 +1505,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if u.path == "/api/eleven_voices":
+            from clipper import voiceover
+            return self._json({"voices": voiceover.list_voices((settings.get("eleven_key") or "").strip()),
+                               "voice": settings.get("eleven_voice") or "", "mode": settings.get("loc_mode") or "tts"})
+
         if u.path == "/api/ping":
             return self._json({"ok": True})
         if not self._authed(qs):
@@ -1651,6 +1690,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Сначала выбери видео"})
             if data.get("random"):
                 base = data.get("base") or {}
+                if OWN["info"].get("band") and not base.get("cover"):
+                    base = {**base, "no_flip": True}
                 vs = random_variants(base, int(data["random"]))
             else:
                 vs = (data.get("variants") or [])[:5]
@@ -1673,9 +1714,13 @@ class Handler(BaseHTTPRequestHandler):
             key = (data.get("eleven_key") or "").strip()
             if key:
                 settings["eleven_key"] = key
-                save_settings(settings)
+            if data.get("voice"):
+                settings["eleven_voice"] = str(data["voice"])[:64]
+            if data.get("mode") in ("tts", "dub"):
+                settings["loc_mode"] = data["mode"]
+            save_settings(settings)
             if not (settings.get("eleven_key") or "").strip():
-                return self._json({"error": "Вставь ключ ElevenLabs — без него озвучку тем же голосом не сделать"})
+                return self._json({"error": "Вставь ключ ElevenLabs — без него озвучку не сделать"})
             with state_lock:
                 if state["running"]:
                     return self._json({"error": "Дождись окончания текущей обработки"}, 409)
