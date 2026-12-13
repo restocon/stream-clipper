@@ -312,14 +312,11 @@
   .lsteps span { font-size: 12.5px; padding: 6px 11px; border-radius: 999px; background: rgba(var(--acc-rgb), .14); border: 1px solid var(--line2); color: var(--tint); }
   @media (max-width: 900px) { .lgrid { grid-template-columns: 1fr; } }
   /* кнопка «НЕ ЗАХОДИТЬ!!!» */
-  .nz-btn { position: fixed; right: 22px; bottom: 22px; z-index: 55; width: 136px; height: 124px; border-radius: 26px; cursor: pointer;
-    border: 3px solid #1a1a1a; color: #111; font: 900 15px/1.1 system-ui, sans-serif; letter-spacing: .02em; text-align: center; padding: 8px;
-    background: repeating-linear-gradient(-45deg, #ffd400 0 14px, #ffcc00 14px 28px); box-shadow: 0 10px 30px rgba(0,0,0,.5), 0 0 0 4px rgba(255,212,0,.25);
-    transform: rotate(-4deg); transition: transform .15s; animation: nzWob 3.2s ease-in-out infinite; }
-  .nz-btn b { display: block; background: #e3171b; color: #fff; border-radius: 9px; padding: 7px 4px; font-size: 14.5px; line-height: 1.15; text-shadow: 0 1px 0 rgba(0,0,0,.35); }
-  .nz-btn small { display: block; margin-top: 6px; font-size: 22px; }
-  .nz-btn:hover { transform: rotate(0deg) scale(1.08); animation: none; }
-  @keyframes nzWob { 0%,100% { transform: rotate(-4deg); } 50% { transform: rotate(3deg); } }
+  .nz-btn { position: fixed; right: 18px; bottom: 18px; z-index: 44; height: 34px; padding: 0 12px; border-radius: 10px; cursor: pointer;
+    display: flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted);
+    background: rgba(var(--pan-rgb), .82); border: 1px solid var(--line); backdrop-filter: blur(10px); opacity: .8;
+    transition: opacity .15s, color .15s, border-color .15s, background .15s; }
+  .nz-btn:hover { opacity: 1; color: var(--text); border-color: var(--line2); background: rgba(var(--pan2-rgb), .92); }
   .nz-bg { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.82); display: none; align-items: center; justify-content: center; }
   .nz-bg.show { display: flex; animation: pop .2s ease; }
   .nz-box { position: relative; height: min(86vh, 900px); aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; border: 4px solid #ffd400;
@@ -1281,7 +1278,7 @@
 
 
 
-<button class="nz-btn" onclick="openNZ()" title="Не надо…"><b>НЕ<br>ЗАХОДИТЬ!!!</b><small>⚠️</small></button>
+<button class="nz-btn" onclick="openNZ()" title="Не надо…">🚫 Не заходить!!!</button>
 <div class="nz-bg" id="nzAsk1" onclick="if(event.target===this)closeNZ()">
   <div class="nz-ask"><div class="nz-ic">🤔</div><h3>Ты уверен, что хочешь зайти?</h3><p>Тут же ясно написано…</p>
     <div class="nz-row"><button class="btn" onclick="closeNZ()">Нет</button><button class="btn nz-yes" onclick="nzStep2()">Да</button><button class="btn" onclick="closeNZ()">Нет</button></div></div>
