@@ -77,6 +77,8 @@ DEFAULTS = {
     "grain": False,
     "strip_meta": True,      # убирать метаданные из готовых клипов
     "theme": "jungle",       # оформление: jungle | ocean | space | sunset | graphite
+    "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
+    "sidebar": "open",       # меню слева: open | mini
 }
 THEMES = ("jungle", "ocean", "space", "sunset", "graphite")
 
@@ -493,6 +495,112 @@ def own_variants_job(req):
     except utils.Cancelled:
         with state_lock:
             state["message"] = "Остановлено"
+            state["progress"] = None
+    finally:
+        utils.remove_log_listener(_on_log)
+        with state_lock:
+            state["running"] = False
+            state["finished"] = time.time()
+
+
+def localize_job(req):
+    """Локализация: тот же голос на языке страны + субтитры на новом языке + N уникальных вариаций."""
+    from clipper import localize
+    from clipper.ownvideo import analyze, render_own
+    utils.cancel_event.clear()
+    utils.add_log_listener(_on_log)
+    apply_strip(req)
+    path = req["path"]
+    country = req.get("country") if req.get("country") in localize.COUNTRIES else "BR"
+    cname, target, hook_lang = localize.COUNTRIES[country]
+    count = max(0, min(MAX_RANDOM, int(req.get("count") or 0)))
+    subs = req.get("subs_style") or "tiktok"
+    name = os.path.splitext(os.path.basename(path))[0]
+    root = os.path.join(settings["output_dir"], "Локализация")
+    work = os.path.join(root, "_work")
+    os.makedirs(work, exist_ok=True)
+    nums = [int(m.group(1)) for d in os.listdir(root) if (m := re.match(r"(\d{3,})\s", d))]
+    out_dir = os.path.join(root, f"{(max(nums) + 1) if nums else 1:03d} — {time.strftime('%Y-%m-%d %H-%M')} — "
+                                 f"{_safe_name(name, 30)} — {_safe_name(cname, 30)}")
+    made = 0
+    try:
+        with state_lock:
+            state["queue"][0]["status"] = "run"
+            state["title"] = f"{name} → {cname}"
+        _on_log(f"Локализую под страну «{cname}» ({target})…", 0.01)
+        flac, vtt = localize.dub(path, target, (settings.get("eleven_key") or "").strip(), work,
+                                 source_lang=req.get("source_lang") or None,
+                                 cloning_strength=int(req.get("cloning") or 7),
+                                 on_progress=lambda p: _on_log(f"Озвучка «{cname}»: ElevenLabs работает…", p * 0.5))
+        dubbed = os.path.join(work, f"{_safe_name(name, 40)}_{target}.mp4")
+        localize.mux(path, flac, dubbed)
+        _on_log("Озвучка готова. Готовлю видео…", 0.5)
+        info = analyze(dubbed, work, "small", None, False)
+        words = localize.vtt_words(vtt)
+        with open(info["words_file"], "w", encoding="utf-8") as fh:
+            json.dump(words, fh, ensure_ascii=False)
+        if not words and subs != "off":
+            _on_log("Субтитров на новом языке нет — ролики будут без них")
+        os.makedirs(out_dir, exist_ok=True)
+        with state_lock:
+            state["out_dir"] = out_dir
+        base = {"subs_style": subs if words else "off", "hook": "", "endcard": "", "use_assets": bool(req.get("use_assets"))}
+        band = info.get("band")
+        if band and req.get("cover_old", True):
+            base["cover"] = {"y0": band[0], "y1": band[1], "mode": req.get("cover_mode") or "blur"}
+            base["subs_y"] = (band[0] + band[1]) / 2
+            _on_log("Нашла старые субтитры — закрою их и поставлю новые на том же месте")
+        jobs = []
+        if req.get("keep_clean", True):
+            jobs.append(("clean", dict(base)))
+        variants = random_variants(base, count) if count else []
+        if variants:
+            treq = {**req, "hook_lang": hook_lang or "en", "_used": set()}
+            if not hook_lang:
+                treq["rand_hooks"] = treq["rand_ends"] = False
+            fill_texts(variants, words, treq)
+        jobs += [("var", v) for v in variants]
+        total = len(jobs)
+        for k, (kind, v) in enumerate(jobs, 1):
+            utils.check_cancel()
+            _on_log(f"Собираю видео {k} из {total}", 0.5 + 0.5 * (k - 1) / max(1, total))
+            opts = {key: v.get(key) for key in OWN_KEYS if v.get(key) is not None}
+            if v.get("use_assets"):
+                for key in ("watermark", "wm_pos", "music", "music_vol"):
+                    opts[key] = settings.get(key)
+            label = "озвучка" if kind == "clean" else f"вариант{k - (1 if jobs[0][0] == 'clean' else 0)}"
+            out = own_file(out_dir, k, path, f"_{country}_{label}")
+            try:
+                res = render_own(info, opts, out)
+                made += 1
+                summ = "без уникализации" if kind == "clean" else variant_summary(opts)
+                with state_lock:
+                    state["clips"].append({"rank": k, "file": res["file"],
+                                           "title": f"{cname}: " + ("чистая озвучка" if kind == "clean" else f"вариант {k - (1 if jobs[0][0] == 'clean' else 0)}"),
+                                           "why": summ, "timestamp": "", "start": 0, "end": res["duration"],
+                                           "duration": res["duration"], "thumb": res.get("thumb"), "kind": "loc",
+                                           "format": res.get("format")})
+            except utils.Cancelled:
+                raise
+            except Exception as e:
+                traceback.print_exc()
+                _on_log(f"⚠ Видео {k}: не получилось ({friendly_error(e)[:120]})")
+        with state_lock:
+            state["queue"][0].update(status="done", clips=made)
+            state["message"] = f"Готово! «{cname}»: видео {made} → папка «{rel_out(out_dir)}»"
+            state["progress"] = 1.0
+    except utils.Cancelled:
+        with state_lock:
+            state["message"] = "Остановлено"
+            state["progress"] = None
+            state["queue"][0]["status"] = "stopped"
+    except Exception as e:
+        traceback.print_exc()
+        msg = str(e) if e.__class__.__name__ == "DubError" else friendly_error(e)
+        with state_lock:
+            state["queue"][0].update(status="error", error=msg)
+            state["error"] = msg
+            state["message"] = "Ошибка"
             state["progress"] = None
     finally:
         utils.remove_log_listener(_on_log)
@@ -1143,6 +1251,9 @@ def library():
                     top = folder if folder in ("Мои видео", "Со вставками") else os.path.basename(os.path.dirname(root))
                     info = {"kind": "own", "title": os.path.splitext(fn)[0],
                             "group": top if folder == top else f"{top} / {folder}"}
+                elif folder == "Локализация" or os.path.basename(os.path.dirname(root)) == "Локализация":
+                    info = {"kind": "loc", "title": os.path.splitext(fn)[0],
+                            "group": "Локализация" if folder == "Локализация" else f"Локализация / {folder}"}
                 elif folder == "Реакции" or os.path.basename(os.path.dirname(root)) == "Реакции":
                     info = {"kind": "react", "title": os.path.splitext(fn)[0],
                             "group": "Реакции" if folder == "Реакции" else f"Реакции / {folder}"}
@@ -1261,13 +1372,16 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             with open(os.path.join(APP_DIR, "web", "index.html"), "rb") as f:
                 body = f.read().replace(b"__TOKEN__", TOKEN.encode()).replace(
-                    b"__THEME__", (settings.get("theme") if settings.get("theme") in THEMES else "jungle").encode())
+                    b"__THEME__", (settings.get("theme") if settings.get("theme") in THEMES else "jungle").encode()).replace(
+                    b"__SIDE__", b"mini" if settings.get("sidebar") == "mini" else b"open")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
+        if u.path == "/nz.mp4":
+            return self._media(os.path.join(APP_DIR, "web", "nz.mp4"), trusted=True)
         if u.path in ("/favicon.ico", "/icon.png"):
             fn = os.path.join(APP_DIR, "web", "icon.png" if u.path == "/icon.png" else "favicon.ico")
             with open(fn, "rb") as f:
@@ -1289,7 +1403,8 @@ class Handler(BaseHTTPRequestHandler):
                 st = dict(state)
                 st["log"] = list(state["log"])
                 st["clips"] = list(state["clips"])
-            st["settings"] = {k: v for k, v in settings.items() if k != "api_key"}
+            st["settings"] = {k: v for k, v in settings.items() if k not in ("api_key", "eleven_key")}
+            st["settings"]["eleven_key"] = bool((settings.get("eleven_key") or "").strip())  # только «есть ли ключ»
             st["has_key"] = bool(settings["api_key"].strip())
             st["version"] = VERSION
             st["update"] = dict(update_check.update_info)
@@ -1318,8 +1433,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._media(qs.get("path", [""])[0], download=qs.get("dl", ["0"])[0] == "1")
         self._json({"error": "not found"}, 404)
 
-    def _media(self, path, download=False):
-        if not (path and os.path.isfile(path) and (inside(path, settings["output_dir"]) or os.path.realpath(path) in PICKED)):
+    def _media(self, path, download=False, trusted=False):
+        if not (path and os.path.isfile(path) and (trusted or inside(path, settings["output_dir"]) or os.path.realpath(path) in PICKED)):
             return self._json({"error": "not found"}, 404)
         size = os.path.getsize(path)
         ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -1471,6 +1586,26 @@ class Handler(BaseHTTPRequestHandler):
                              queue=[{"source": f"Вариант {i + 1}: {variant_summary(v)}", "status": "wait"} for i, v in enumerate(vs)])
             print("Варианты:", json.dumps(vs, ensure_ascii=False)[:500])
             threading.Thread(target=own_variants_job, args=({**data, "variants": vs},), daemon=True).start()
+            return self._json({"ok": True})
+
+        if u.path == "/api/localize":
+            path = (data.get("path") or "").strip().strip('"')
+            if not path or not os.path.isfile(path):
+                return self._json({"error": "Выбери видео, которое нужно локализовать"})
+            key = (data.get("eleven_key") or "").strip()
+            if key:
+                settings["eleven_key"] = key
+                save_settings(settings)
+            if not (settings.get("eleven_key") or "").strip():
+                return self._json({"error": "Вставь ключ ElevenLabs — без него озвучку тем же голосом не сделать"})
+            with state_lock:
+                if state["running"]:
+                    return self._json({"error": "Дождись окончания текущей обработки"}, 409)
+                state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
+                             error=None, out_dir=None, started=time.time(), finished=None, task="localize",
+                             queue=[{"source": os.path.basename(path), "status": "wait"}])
+            print("Локализация:", json.dumps({k: v for k, v in data.items() if k != "eleven_key"}, ensure_ascii=False)[:400])
+            threading.Thread(target=localize_job, args=({**data, "path": path},), daemon=True).start()
             return self._json({"ok": True})
 
         if u.path == "/api/react":
