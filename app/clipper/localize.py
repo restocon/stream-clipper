@@ -56,6 +56,12 @@ def _req(method, path, key, body=None, headers=None, timeout=120):
             raw = r.read()
     except urllib.error.HTTPError as e:
         txt = e.read().decode("utf-8", "replace")[:400]
+        if e.code == 401 and "missing_permissions" in txt:
+            m = re.search(r"permission (\w+)", txt)
+            need = {"text_to_speech": "Text to Speech", "dubbing_write": "Dubbing (Write)", "voices_read": "Voices (Read)",
+                    "user_read": "User"}.get(m.group(1) if m else "", m.group(1) if m else "")
+            raise DubError(f"У ключа ElevenLabs нет доступа «{need}». Открой elevenlabs.io → Developers → API Keys → "
+                           f"⋯ → Edit и включи его, либо создай ключ без ограничений")
         if e.code == 401:
             raise DubError("ElevenLabs не принял ключ API — проверь его в поле «Ключ ElevenLabs»")
         if e.code == 402 or "quota" in txt.lower() or "credits" in txt.lower():

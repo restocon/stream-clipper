@@ -110,6 +110,26 @@ def python_exe() -> str:
     return sys.executable
 
 
+def install_ca():
+    """Добавляет сертификаты certifi к системным: на некоторых Windows без этого Python не может
+    проверить сертификат GitHub (CERTIFICATE_VERIFY_FAILED), хотя браузер открывает его нормально."""
+    import ssl
+    try:
+        import certifi
+    except ImportError:
+        return
+    base = ssl.create_default_context
+
+    def ctx(*a, **k):
+        c = base(*a, **k)
+        try:
+            c.load_verify_locations(certifi.where())
+        except Exception:
+            pass
+        return c
+    ssl._create_default_https_context = ctx
+
+
 def is_remote(src) -> bool:
     return isinstance(src, str) and src.startswith(("http://", "https://"))
 
