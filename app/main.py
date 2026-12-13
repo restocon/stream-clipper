@@ -346,22 +346,65 @@ def own_render_job(req):
 
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
             "cover", "subs_y", "speed", "rotate", "inserts", "tweak",
-            "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end")
+            "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end", "sub_look", "intro")
 ACCENTS = ["1b8d69", "1a73c9", "7440e0", "c63f2e", "c9a24d", "0b8c9f", "a8329a", "d0702a"]
 MAX_RANDOM = 50
 
 
+# Оформление субтитров для уникализации: (название, цвет текста, подсветка слова, обводка/плашка, плашка?)
+SUB_SCHEMES = [
+    ("белые, жёлтая подсветка", "FFFFFF", "FFE500", "000000", False),
+    ("жёлтые", "FFE14D", "FFFFFF", "000000", False),
+    ("белые, зелёная подсветка", "FFFFFF", "3CFF6B", "000000", False),
+    ("белые, голубая подсветка", "FFFFFF", "3DE8FF", "002244", False),
+    ("белые, розовая подсветка", "FFFFFF", "FF4FB0", "1A0010", False),
+    ("оранжевые", "FFB020", "FFFFFF", "1A0A00", False),
+    ("голубые", "9BE7FF", "FFE500", "001A33", False),
+    ("чёрные на белой плашке", "111111", "E0201B", "FFFFFF", True),
+    ("белые на чёрной плашке", "FFFFFF", "FFE500", "000000", True),
+    ("белые на красной плашке", "FFFFFF", "FFE500", "D21F3C", True),
+    ("белые на синей плашке", "FFFFFF", "7CF5FF", "1F4FD2", True),
+    ("белые на фиолетовой плашке", "FFFFFF", "FFE500", "6A2BD8", True),
+]
+SUB_POS_RU = {0.45: "по центру", 0.58: "чуть ниже центра", 0.66: "ниже центра", 0.74: "внизу", 0.82: "в самом низу"}
+INTRO_RU = {"fade": "старт из чёрного", "flash": "старт со вспышкой", "zoom": "старт с отъездом"}
+
+
+def _deck(items, rnd):
+    """Бесконечная колода: перемешанные элементы, без повторов, пока колода не кончится."""
+    while True:
+        d = list(items)
+        rnd.shuffle(d)
+        yield from d
+
+
 def random_variants(base, n, rnd=None):
-    """n случайных вариаций одного видео: скорость, отражение, цвет, кроп, скругление, виньетка, зерно.
-    Субтитры, хук, надпись в конце, вставки и водяной знак берутся из base и не меняются.
-    Комбинации не повторяются."""
+    """n случайных вариаций одного видео — максимально непохожих друг на друга:
+    скорость, отражение, цвет, кроп со сдвигом, лёгкий наклон, скругление, виньетка, зерно,
+    разное начало (старт, заставка), хук и концовка, и субтитры — свой стиль, цвет, размер и место
+    в каждом варианте, а часть вариантов вообще без субтитров.
+    Хук, надпись в конце, вставки и водяной знак, если заданы вручную, берутся из base."""
     import random as _random
     rnd = rnd or _random.Random()
     n = max(1, min(MAX_RANDOM, int(n)))
+    subs_on = (base.get("subs_style") or "off") != "off"
+    band_y = base.get("subs_y") if base.get("cover") else None   # старые субтитры закрыты — новые на их месте
+    # какие варианты без субтитров: при 2+ вариантах хотя бы один, примерно каждый четвёртый
+    no_subs = set()
+    if subs_on and n >= 2:
+        no_subs = set(rnd.sample(range(n), max(1, round(n * 0.25))))
+    styles = _deck(["tiktok", "classic", "caps"], rnd)
+    schemes = _deck(range(len(SUB_SCHEMES)), rnd)
+    places = _deck(list(SUB_POS_RU), rnd)
+    sizes = _deck([0.85, 0.95, 1.05, 1.15], rnd)
+    intros = _deck(["none", "fade", "flash", "zoom"], rnd)
+    hook_pos = _deck(["top", "upper", "top", "center"], rnd)
+    starts = _deck([0, 0.15, 0.3, 0.45, 0.6, 0.8], rnd)
     out, seen = [], set()
     tries = 0
     while len(out) < n and tries < n * 50:
         tries += 1
+        i = len(out)
         v = dict(base)
         v["speed"] = rnd.choice([0.9, 0.95, 1.0, 1.05, 1.1, 1.15])
         v["rotate"] = "hflip" if rnd.random() < 0.5 else "none"
@@ -369,18 +412,40 @@ def random_variants(base, n, rnd=None):
         v["radius"] = rnd.choice([0, 0, 0, 16, 24, 36])
         v["vignette"] = rnd.random() < 0.3
         v["grain"] = rnd.random() < 0.35
-        v["tweak"] = {"zoom": round(rnd.uniform(1.02, 1.08), 3),
-                      "cx": round(rnd.uniform(0.2, 0.8), 2), "cy": round(rnd.uniform(0.2, 0.8), 2),
+        v["tweak"] = {"zoom": round(rnd.uniform(1.03, 1.10), 3),
+                      "cx": round(rnd.uniform(0.15, 0.85), 2), "cy": round(rnd.uniform(0.15, 0.85), 2),
+                      "rot": round(rnd.choice([0, 0, 1]) * rnd.uniform(0.6, 1.6) * rnd.choice([-1, 1]), 2),
                       "bri": round(rnd.uniform(-0.03, 0.03), 3), "con": round(rnd.uniform(0.97, 1.06), 3),
                       "sat": round(rnd.uniform(0.94, 1.1), 3), "hue": round(rnd.uniform(-4, 4), 1)}
-        # подача хука и концовки + чуть другой старт/финал ролика
+        # подача хука и концовки + разное начало и финал ролика
         v["hook_style"] = rnd.choice(["box", "clean", "accent", "light"])
-        v["hook_pos"] = rnd.choice(["top", "top", "upper", "center"])
+        v["hook_pos"] = next(hook_pos)
         v["end_style"] = rnd.choice(["accent", "bottom", "clean"])
         v["accent"] = rnd.choice(ACCENTS)
-        v["trim_start"] = round(rnd.choice([0, 0, rnd.uniform(0.1, 0.5)]), 2)
+        v["intro"] = next(intros)
+        v["trim_start"] = round(next(starts) + rnd.uniform(0, 0.1), 2)
         v["trim_end"] = round(rnd.choice([0, rnd.uniform(0.2, 1.0), rnd.uniform(0.2, 1.0)]), 2)
-        key = (v["speed"], v["rotate"], v["look"], v["radius"], v["vignette"], v["grain"])
+        # субтитры
+        if subs_on and i in no_subs:
+            v["subs_style"] = "off"
+            v.pop("sub_look", None)
+        elif subs_on:
+            v["subs_style"] = next(styles)
+            name, col, hl, outl, box = SUB_SCHEMES[next(schemes)]
+            v["sub_look"] = {"name": name, "color": col, "hl": hl, "outline": outl, "box": box,
+                             "size": next(sizes), "chars": rnd.choice([12, 14, 16, 18]),
+                             "upper": None if v["subs_style"] != "classic" else rnd.random() < 0.3,
+                             "shadow": rnd.choice([0, 0, 2, 4])}
+            if band_y is not None:
+                v["subs_y"] = round(float(band_y) + rnd.uniform(-0.015, 0.015), 3)
+            else:
+                y = next(places)
+                if v["hook_pos"] == "center" and y < 0.6:
+                    y = rnd.choice([0.66, 0.74, 0.82])
+                v["subs_y"] = round(y + rnd.uniform(-0.012, 0.012), 3)
+        sl = v.get("sub_look") or {}
+        key = (v["speed"], v["rotate"], v["look"], v["radius"], v["vignette"], v["grain"],
+               v.get("subs_style"), sl.get("name"), v.get("intro"))
         if key in seen and tries < n * 25:
             continue
         seen.add(key)
@@ -423,6 +488,18 @@ def _load_words(info):
 
 def variant_summary(o):
     parts = [SUBS_RU.get(o.get("subs_style", "off"), "")]
+    sl = o.get("sub_look") if o.get("subs_style", "off") != "off" else None
+    if isinstance(sl, dict) and sl.get("name"):
+        parts[0] += f" ({sl['name']}"
+        y = o.get("subs_y")
+        if y is not None:
+            near = min(SUB_POS_RU, key=lambda p: abs(p - float(y)))
+            parts[0] += ", " + SUB_POS_RU[near]
+        parts[0] += ")"
+    if INTRO_RU.get(o.get("intro") or ""):
+        parts.append(INTRO_RU[o["intro"]])
+    if isinstance(o.get("tweak"), dict) and abs(float(o["tweak"].get("rot") or 0)) > 0.05:
+        parts.append(f"наклон {float(o['tweak']['rot']):+g}°")
     if LOOK_RU.get(o.get("look") or "none"):
         parts.append(LOOK_RU[o["look"]])
     if int(o.get("radius") or 0):
@@ -673,7 +750,8 @@ def own_batch_job(paths, req):
                     o = dict(base_opts)
                     use_assets = req.get("use_assets")
                     if v:
-                        o.update({k: v[k] for k in OWN_KEYS if k in v and k not in ("cover", "subs_y", "inserts")})
+                        o.update({k: v[k] for k in OWN_KEYS if k in v and k not in ("cover", "inserts")
+                                  and not (k == "subs_y" and "subs_y" in base_opts)})
                         use_assets = v.get("use_assets", use_assets)
                     if use_assets:
                         for k in ("watermark", "wm_pos", "music", "music_vol"):
@@ -805,7 +883,7 @@ def react_job(req):
                     _, split = react.stack(reaction, rdims, bool(cam), g, off, dur, stacked, layout, corner, game_vol)
                     opts = {key: v[key] for key in OWN_KEYS if key in v and key not in ("cover", "inserts", "subs_y")}
                     opts["format"] = "original"
-                    opts["subs_style"] = subs
+                    opts["subs_style"] = v.get("subs_style", subs)
                     if split is not None:
                         opts["subs_y"] = split  # субтитры — на линии раздела стримера и геймплея
                     if v.get("use_assets"):
