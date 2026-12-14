@@ -66,6 +66,24 @@ def _text_style(name, fs, accent):
     return tpl.format(pad=fs // 3, bw=max(2, fs // 14), sh=max(2, fs // 16), accent=acc)
 
 
+def audio_filter(au):
+    """Уникализация звука: сдвиг тона без изменения длины и лёгкая эквализация.
+    Площадки сверяют ролики и по «отпечатку» звука, поэтому одной смены скорости мало."""
+    if not isinstance(au, dict):
+        return ""
+    out = ""
+    p = min(1.06, max(0.94, float(au.get("pitch") or 1.0)))
+    if abs(p - 1.0) > 0.002:
+        out += f",asetrate={48000 * p:.0f},aresample=48000,atempo={1 / p:.5f}"
+    for fq, g in (au.get("eq") or [])[:3]:
+        fq, g = int(min(12000, max(60, fq))), max(-6.0, min(6.0, float(g)))
+        out += f",equalizer=f={fq}:t=q:w=1.2:g={g:.1f}"
+    hp = int(au.get("highpass") or 0)
+    if hp > 0:
+        out += f",highpass=f={min(150, hp)}"
+    return out
+
+
 def tweak_filter(t):
     """Лёгкий кроп с приближением и сдвиг цвета — делают каждую вариацию уникальной для площадок."""
     if not isinstance(t, dict):
@@ -622,7 +640,8 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                      f"[{label_in}]format=yuva420p[pa{k}];[pa{k}][mk{k}]alphamerge[{label_out}]")
 
         def blur_bg(label_in, label_out):
-            f.append(f"[{label_in}]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10:2,"
+            bw, bh = (480, 270) if out_w > out_h else (270, 480)
+            f.append(f"[{label_in}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=10:2,"
                      f"eq=brightness=-0.08,scale={out_w}:{out_h},setsar=1[{label_out}]")
 
         top_h = None
@@ -740,8 +759,9 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
                     main_vol.append(span)
 
 
-        fs_hook = int(out_w * (0.072 if fmt != "horizontal" else 0.036))
-        wrap_n = 18 if fmt != "horizontal" else 34
+        horiz = fmt == "horizontal" or (fmt == "original" and out_w > out_h * 1.05)
+        fs_hook = int(out_w * (0.072 if not horiz else 0.036))
+        wrap_n = 18 if not horiz else 34
         if o["hook"].strip():
             with open(os.path.join(tmp, "hook.txt"), "w", encoding="utf-8") as fh:
                 fh.write(_wrap(o["hook"].strip(), wrap_n))
@@ -779,7 +799,9 @@ def render_clip(media, start, end, out_path, opts=None, words=None, peak=None, f
             a += f",aselect='{sel}',asetpts=N/SR/TB"
         if abs(speed - 1.0) > 1e-3:
             a += "," + atempo_chain(speed)
-        a += ",aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11"
+        a += ",aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+        a += audio_filter(o.get("audio"))
+        a += ",loudnorm=I=-14:TP=-1.5:LRA=11"
         for t0, t1, vol in main_vol:
             a += f",volume=enable='between(t,{t0:.3f},{t1:.3f})':volume={vol:.2f}"
         if m_idx is not None:
