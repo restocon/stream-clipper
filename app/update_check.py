@@ -6,6 +6,7 @@
 import json
 import re
 import threading
+import time
 import urllib.request
 
 from version import GITHUB_REPO, VERSION
@@ -53,11 +54,26 @@ def _check():
         url = data.get("html_url") or RELEASES_PAGE
         if not url.startswith("https://github.com/"):
             url = RELEASES_PAGE
-        update_info.update({"version": tag.lstrip("vV"), "url": url})
+        new = {"version": tag.lstrip("vV"), "url": url}
+        for a in data.get("assets") or []:
+            if a.get("name") == "ContentFarm.zip" and str(a.get("browser_download_url", "")).startswith("https://github.com/"):
+                new["zip_url"] = a["browser_download_url"]
+                new["zip_size"] = a.get("size")
+                d = str(a.get("digest") or "")
+                if d.startswith("sha256:"):
+                    new["zip_sha256"] = d[7:]
+        update_info.update(new)
         print(f"Доступна новая версия: {tag}")
     except Exception as e:  # без интернета и при любых сбоях — просто молчим
         print("Проверка обновлений не удалась:", repr(e))
 
 
+def _loop():
+    # при запуске и потом каждые 30 минут — чтобы увидеть обновление, даже если программа открыта весь день
+    while True:
+        _check()
+        time.sleep(30 * 60)
+
+
 def start():
-    threading.Thread(target=_check, daemon=True, name="update-check").start()
+    threading.Thread(target=_loop, daemon=True, name="update-check").start()

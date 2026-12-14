@@ -43,6 +43,7 @@ utils.install_ca()
 from clipper.downloader import UserFacingError  # noqa: E402
 from version import VERSION  # noqa: E402
 import update_check  # noqa: E402
+import updater  # noqa: E402
 SETTINGS_FILE = os.path.join(DATA, "settings.json")
 DEFAULTS = {
     "num": 10,
@@ -1529,7 +1530,9 @@ class Handler(BaseHTTPRequestHandler):
             st["settings"]["has_ai_key"] = bool((settings.get("api_key") or "").strip())
             st["has_key"] = bool(settings["api_key"].strip())
             st["version"] = VERSION
-            st["update"] = dict(update_check.update_info)
+            st["update"] = {k: v for k, v in update_check.update_info.items() if not k.startswith("zip_")}
+            st["update"]["can_auto"] = bool(update_check.update_info.get("zip_url"))
+            st["update"]["status"] = dict(updater.status)
             return self._json(st)
         if u.path == "/api/library":
             return self._json(library())
@@ -1846,6 +1849,16 @@ class Handler(BaseHTTPRequestHandler):
                 c["has_srt"] = os.path.isfile(os.path.splitext(c["file"])[0] + ".srt")
             return self._json(r)
 
+        if u.path == "/api/do_update":
+            if not update_check.update_info.get("zip_url"):
+                return self._json({"error": "Новой версии с архивом не нашлось"})
+            with state_lock:
+                busy = state["running"]
+            if busy and not data.get("force"):
+                return self._json({"busy": True})
+            updater.start(ROOT, lambda: os._exit(0))
+            return self._json({"ok": True})
+
         if u.path == "/api/open_update":
             # открываем страницу релиза в обычном браузере; адрес берём только из проверки обновлений
             url = update_check.update_info.get("url")
@@ -1937,6 +1950,7 @@ def main():
     url = f"http://127.0.0.1:{port}/"
     print("Сервер:", url)
     proc = open_window(url)
+    updater.cleanup(ROOT)
     update_check.start()
     threading.Thread(target=WARM_PS.start, daemon=True).start()
 
