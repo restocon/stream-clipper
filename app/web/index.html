@@ -1233,8 +1233,11 @@
         <option value="eco">Эконом — Flash v2.5, 0,5 кредита за символ</option><option value="hq">Лучше — Multilingual v2, 1 кредит за символ</option></select></div>
       <div class="field only-tts"><label>Звуки игры и музыка</label><select id="lBg">
         <option value="1">Оставить — голос стримера уберёт нейросеть на компьютере</option><option value="0">Убрать весь старый звук, только новая озвучка</option></select></div>
-      <div class="field only-tts"><label>Перевод</label><select id="lAi">
-        <option value="1">Claude, если есть ключ в настройках, иначе Google</option><option value="0">Только Google Translate (бесплатно)</option></select></div>
+      <div class="field only-tts"><label>Переводчик</label><select id="lAi" onchange="drawLoc()">
+        <option value="auto">Лучший доступный: DeepL → Claude → Google</option><option value="deepl">DeepL (бесплатно до 500 000 символов в месяц)</option>
+        <option value="claude">Claude (ключ Anthropic из «Нарезки стримов»)</option><option value="google">Google Translate (бесплатно, без ключа)</option></select></div>
+      <div class="field only-tts" id="lDeeplWrap"><label>Ключ DeepL API Free (<a href="https://www.deepl.com/your-account/keys" target="_blank">получить</a>)</label>
+        <input id="lDeepl" type="password" placeholder="…:fx — вставь один раз, программа запомнит"></div>
       <div class="field only-dub"><label>Похожесть голоса на оригинал</label><select id="lClone">
         <option value="5">Мягко — чище звучит на новом языке</option><option value="7" selected>Обычно</option><option value="10">Максимально похоже</option></select></div>
       <div class="field full"><label>Ключ ElevenLabs — сервис, который озвучивает (elevenlabs.io → Developers → API Keys)</label>
@@ -1860,6 +1863,7 @@ async function loadVoices(force) {
 }
 function drawLoc() {
   const tts = $("lMode").value !== "dub";
+  if (S && S.settings) $("lDeepl").placeholder = S.settings.deepl_key ? "Ключ DeepL сохранён — можно не вводить заново" : "…:fx — вставь один раз, программа запомнит";
   document.querySelectorAll("#pageLoc .only-tts").forEach(e => e.style.display = tts ? "" : "none");
   document.querySelectorAll("#pageLoc .only-dub").forEach(e => e.style.display = tts ? "none" : "");
   $("lHint").textContent = tts
@@ -1878,7 +1882,8 @@ async function runLoc() {
     cloning: +$("lClone").value, keep_clean: $("lClean").checked, rand_hooks: $("lHooks").checked, rand_ends: $("lEnds").checked,
     use_assets: $("lAssets").checked, strip_meta: $("lStrip").checked, eleven_key: $("lKey").value.trim(),
     mode: $("lMode").value, voice: $("lVoice").value, tts_quality: $("lQual").value, keep_bg: $("lBg").value === "1",
-    ai_translate: $("lAi").value === "1" });
+    translator: $("lAi").value, deepl_key: $("lDeepl").value.trim() });
+  $("lDeepl").value = "";
   if (r.error) { alert(r.error); return; }
   if ($("lKey").value.trim()) setTimeout(() => loadVoices(true), 1500);
   $("lKey").value = ""; $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; refresh(); setTimeout(goWork, 300);
