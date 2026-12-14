@@ -1011,8 +1011,9 @@
 <div class="update-bar" id="updateBar" role="status">
   <span class="ub-icon">⬆️</span>
   <div class="ub-text"><b id="updateText">Доступна новая версия</b>
-    <div>Скачайте новый архив ContentFarm.zip и распакуйте его в новую папку. Ваши настройки лежат в папке data, её можно перенести.</div></div>
-  <button class="btn small primary" onclick="openUpdate()">Открыть страницу загрузки</button>
+    <div id="updateSub">Нажми «Обновить» — программа сама скачает новую версию, установит её и перезапустится. Настройки, ключи и библиотека сохранятся.</div></div>
+  <button class="btn small primary" id="updateBtn" onclick="doUpdate()">⬆ Обновить</button>
+  <button class="btn small" onclick="openUpdate()" title="Страница релиза на GitHub">Что нового</button>
   <button class="btn small" onclick="hideUpdate()" title="Скрыть до следующего запуска">✕</button>
 </div>
 
@@ -2469,9 +2470,32 @@ async function runEdit() {
 
 let UPDATE_HIDDEN = false;
 function drawUpdate(u) {
-  const show = !!(u && u.version) && !UPDATE_HIDDEN;
-  if (show) setText($("updateText"), "Доступна новая версия " + u.version);
+  const s = (u && u.status) || {};
+  const working = ["download", "install", "restart"].includes(s.state);
+  const show = !!(u && u.version) && (!UPDATE_HIDDEN || working || s.state === "error");
+  if (show) {
+    let title = "Доступна новая версия " + u.version, sub = u.can_auto
+      ? "Нажми «Обновить» — программа сама скачает новую версию, установит её и перезапустится. Настройки, ключи и библиотека сохранятся."
+      : "Скачай ContentFarm.zip со страницы релиза и распакуй в новую папку; папку data перенеси из старой.";
+    if (s.state === "download") { title = "Скачиваю обновление " + u.version + "… " + (s.progress != null ? Math.round(s.progress * 100) + "%" : ""); sub = "Можно продолжать работать — после скачивания программа перезапустится."; }
+    if (s.state === "install") { title = "Устанавливаю обновление " + u.version + "…"; sub = "Ещё несколько секунд."; }
+    if (s.state === "restart") { title = "Перезапускаюсь в версию " + u.version + "…"; sub = "Окно закроется и откроется заново через несколько секунд."; }
+    if (s.state === "error") { title = "Обновить не получилось"; sub = (s.error || "") + " — нажми «Обновить» ещё раз или скачай вручную на странице «Что нового»."; }
+    setText($("updateText"), title);
+    setText($("updateSub"), sub);
+    $("updateBtn").style.display = u.can_auto ? "" : "none";
+    $("updateBtn").disabled = working;
+  }
   $("updateBar").classList.toggle("show", show);
+}
+async function doUpdate() {
+  let r = await api("/api/do_update", {});
+  if (r.busy) {
+    if (!confirm("Сейчас идёт обработка видео. При обновлении программа перезапустится и обработка прервётся. Обновить всё равно?")) return;
+    r = await api("/api/do_update", { force: true });
+  }
+  if (r.error) { alert(r.error); return; }
+  refresh();
 }
 function openUpdate() { api("/api/open_update", {}); }
 function hideUpdate() { UPDATE_HIDDEN = true; $("updateBar").classList.remove("show"); }
