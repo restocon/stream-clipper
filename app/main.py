@@ -348,6 +348,7 @@ def own_render_job(req):
         state["out_dir"] = out_dir
     opts = {k2: req.get(k2) for k2 in ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain",
                                         "zoom", "jumpcut", "cover", "subs_y", "speed", "rotate", "inserts", "tweak") if req.get(k2) is not None}
+    apply_platform(opts, req.get("platform"), info)
     if req.get("use_assets"):
         for k2 in ("watermark", "wm_pos", "music", "music_vol"):
             opts[k2] = settings.get(k2)
@@ -356,7 +357,32 @@ def own_render_job(req):
 
 OWN_KEYS = ("subs_style", "hook", "endcard", "look", "radius", "gap", "vignette", "grain", "zoom", "jumpcut",
             "cover", "subs_y", "speed", "rotate", "inserts", "tweak",
-            "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end", "sub_look", "intro")
+            "hook_style", "hook_pos", "end_style", "accent", "trim_start", "trim_end", "sub_look", "intro",
+            "format", "audio")
+PLATFORM_RU = {"tiktok": "TikTok / Reels / Shorts", "youtube": "YouTube"}
+
+
+def platform_format(platform, w, h):
+    """Под TikTok горизонтальное видео (например, с YouTube) переделываем в вертикальное 9:16 с размытым фоном;
+    под YouTube оставляем кадр как есть (обычно 16:9)."""
+    return "vertical" if platform == "tiktok" and w and h and w > h * 1.05 else "original"
+
+
+def apply_platform(opts, platform, info):
+    """Ставит формат кадра под площадку и, если кадр стал вертикальным, переносит место субтитров."""
+    if platform not in PLATFORM_RU:
+        return opts
+    w, h = int(info.get("width") or 0), int(info.get("height") or 0)
+    fmt = platform_format(platform, w, h)
+    opts["format"] = fmt
+    if fmt == "vertical" and w and h:
+        y = opts.get("subs_y")
+        if y is not None and opts.get("cover"):
+            # место старых субтитров в исходнике → то же место внутри вертикального кадра
+            opts["subs_y"] = round(0.5 + (float(y) - 0.5) * (1080 * h / w) / 1920, 3)
+        elif y is not None and float(y) < 0.55:
+            opts["subs_y"] = 0.72
+    return opts
 ACCENTS = ["1b8d69", "1a73c9", "7440e0", "c63f2e", "c9a24d", "0b8c9f", "a8329a", "d0702a"]
 MAX_RANDOM = 50
 
@@ -388,7 +414,7 @@ def _deck(items, rnd):
         yield from d
 
 
-def random_variants(base, n, rnd=None):
+def random_variants(base, n, rnd=None, platform=None):
     """n случайных вариаций одного видео — максимально непохожих друг на друга:
     скорость, отражение, цвет, кроп со сдвигом, лёгкий наклон, скругление, виньетка, зерно,
     разное начало (старт, заставка), хук и концовка, и субтитры — свой стиль, цвет, размер и место
@@ -397,6 +423,7 @@ def random_variants(base, n, rnd=None):
     import random as _random
     rnd = rnd or _random.Random()
     n = max(1, min(MAX_RANDOM, int(n)))
+    yt = platform == "youtube"
     subs_on = (base.get("subs_style") or "off") != "off"
     band_y = base.get("subs_y") if base.get("cover") else None   # старые субтитры закрыты — новые на их месте
     # какие варианты без субтитров: при 2+ вариантах хотя бы один, примерно каждый четвёртый
@@ -405,23 +432,29 @@ def random_variants(base, n, rnd=None):
         no_subs = set(rnd.sample(range(n), max(1, round(n * 0.25))))
     styles = _deck(["tiktok", "classic", "caps"], rnd)
     schemes = _deck(range(len(SUB_SCHEMES)), rnd)
-    places = _deck(list(SUB_POS_RU), rnd)
+    places = _deck([0.80, 0.85, 0.89] if yt else list(SUB_POS_RU), rnd)
     sizes = _deck([0.85, 0.95, 1.05, 1.15], rnd)
     intros = _deck(["none", "fade", "flash", "zoom"], rnd)
-    hook_pos = _deck(["top", "upper", "top", "center"], rnd)
-    starts = _deck([0, 0.15, 0.3, 0.45, 0.6, 0.8], rnd)
+    hook_pos = _deck(["top", "upper"] if yt else ["top", "upper", "top", "center"], rnd)
+    starts = _deck([0, 0.25, 0.5, 0.8, 1.1, 1.4] if yt else [0, 0.15, 0.3, 0.45, 0.6, 0.8], rnd)
+    pitches = _deck([-3.5, -2.5, -1.5, 1.5, 2.5, 3.5], rnd)
     out, seen = [], set()
     tries = 0
     while len(out) < n and tries < n * 50:
         tries += 1
         i = len(out)
         v = dict(base)
-        v["speed"] = rnd.choice([0.9, 0.95, 1.0, 1.05, 1.1, 1.15])
+        v["speed"] = rnd.choice([0.96, 0.98, 1.0, 1.02, 1.04, 1.06] if yt else [0.9, 0.95, 1.0, 1.05, 1.1, 1.15])
         # вшитый текст, который не закрываем, при отражении стал бы задом наперёд — тогда не отражаем
         v["rotate"] = "hflip" if (rnd.random() < 0.5 and not base.get("no_flip")) else "none"
         v.pop("no_flip", None)
         v["look"] = rnd.choice(["none", "none", "warm", "cool", "cinema", "vivid", "retro"])
-        v["radius"] = rnd.choice([0, 0, 0, 16, 24, 36])
+        if yt:
+            # на YouTube вместо скругления — рамка: кадр чуть меньше, вокруг размытый фон
+            v["gap"] = rnd.choice([0, 0, 18, 30, 44])
+            v["radius"] = rnd.choice([0, 0, 14]) if v["gap"] else 0
+        else:
+            v["radius"] = rnd.choice([0, 0, 0, 16, 24, 36])
         v["vignette"] = rnd.random() < 0.3
         v["grain"] = rnd.random() < 0.35
         v["tweak"] = {"zoom": round(rnd.uniform(1.03, 1.10), 3),
@@ -437,6 +470,12 @@ def random_variants(base, n, rnd=None):
         v["intro"] = next(intros)
         v["trim_start"] = round(next(starts) + rnd.uniform(0, 0.1), 2)
         v["trim_end"] = round(rnd.choice([0, rnd.uniform(0.2, 1.0), rnd.uniform(0.2, 1.0)]), 2)
+        # звук: на YouTube всегда (Content ID сверяет звук), на TikTok — в половине вариантов
+        if yt or rnd.random() < 0.5:
+            v["audio"] = {"pitch": round(1 + next(pitches) / 100 + rnd.uniform(-0.003, 0.003), 4),
+                          "eq": [(rnd.choice([180, 320, 900, 2500, 6000]), round(rnd.uniform(-3, 3), 1))
+                                 for _ in range(rnd.choice([1, 2]))],
+                          "highpass": rnd.choice([0, 0, 40, 70])}
         # субтитры
         if subs_on and i in no_subs:
             v["subs_style"] = "off"
@@ -445,19 +484,19 @@ def random_variants(base, n, rnd=None):
             v["subs_style"] = next(styles)
             name, col, hl, outl, box = SUB_SCHEMES[next(schemes)]
             v["sub_look"] = {"name": name, "color": col, "hl": hl, "outline": outl, "box": box,
-                             "size": next(sizes), "chars": rnd.choice([12, 14, 16, 18]),
+                             "size": next(sizes), "chars": rnd.choice([28, 34, 40] if yt else [12, 14, 16, 18]),
                              "upper": None if v["subs_style"] != "classic" else rnd.random() < 0.3,
                              "shadow": rnd.choice([0, 0, 2, 4])}
             if band_y is not None:
                 v["subs_y"] = round(float(band_y) + rnd.uniform(-0.015, 0.015), 3)
             else:
                 y = next(places)
-                if v["hook_pos"] == "center" and y < 0.6:
+                if not yt and v["hook_pos"] == "center" and y < 0.6:
                     y = rnd.choice([0.66, 0.74, 0.82])
                 v["subs_y"] = round(y + rnd.uniform(-0.012, 0.012), 3)
         sl = v.get("sub_look") or {}
-        key = (v["speed"], v["rotate"], v["look"], v["radius"], v["vignette"], v["grain"],
-               v.get("subs_style"), sl.get("name"), v.get("intro"))
+        key = (v["speed"], v["rotate"], v["look"], v["radius"], v.get("gap"), v["vignette"], v["grain"],
+               v.get("subs_style"), sl.get("name"), v.get("intro"), (v.get("audio") or {}).get("pitch"))
         if key in seen and tries < n * 25:
             continue
         seen.add(key)
@@ -516,6 +555,13 @@ def variant_summary(o):
         parts.append(LOOK_RU[o["look"]])
     if int(o.get("radius") or 0):
         parts.append(f"скругление {int(o['radius'])}")
+    if int(o.get("gap") or 0):
+        parts.append("рамка с фоном")
+    au = o.get("audio") if isinstance(o.get("audio"), dict) else {}
+    if abs(float(au.get("pitch") or 1) - 1) > 0.002:
+        parts.append(f"тон {(float(au['pitch']) - 1) * 100:+.1f}%")
+    if o.get("format") == "vertical":
+        parts.append("9:16")
     if float(o.get("speed") or 1) != 1:
         parts.append(f"{float(o['speed']):g}×")
     if ROT_RU.get(o.get("rotate") or ""):
@@ -558,6 +604,7 @@ def own_variants_job(req):
                 state["queue"][k - 1]["status"] = "run"
             _on_log(f"Собираю вариант {k} из {len(variants)}", (k - 1) / len(variants))
             opts = {key: v.get(key) for key in OWN_KEYS if v.get(key) is not None}
+            apply_platform(opts, req.get("platform"), info)
             if v.get("use_assets"):
                 for key in ("watermark", "wm_pos", "music", "music_vol"):
                     opts[key] = settings.get(key)
@@ -756,7 +803,7 @@ def own_batch_job(paths, req):
                 if req.get("random"):
                     variants = random_variants({k: req.get(k) for k in OWN_KEYS if req.get(k) is not None
                                                 and k not in ("cover", "subs_y", "inserts")} | {"use_assets": req.get("use_assets")},
-                                               int(req["random"]))
+                                               int(req["random"]), platform=req.get("platform"))
                 else:
                     variants = [v for v in (req.get("variants") or []) if isinstance(v, dict)][:5]
                 want_subs = any(x.get("subs_style", "off") != "off" for x in (variants or [req]))
@@ -791,6 +838,7 @@ def own_batch_job(paths, req):
                             o["rotate"] = "none"
                         use_assets = v.get("use_assets", use_assets)
                     o.pop("no_flip", None)
+                    apply_platform(o, req.get("platform"), info)
                     if use_assets:
                         for k in ("watermark", "wm_pos", "music", "music_vol"):
                             o[k] = settings.get(k)
@@ -1700,7 +1748,7 @@ class Handler(BaseHTTPRequestHandler):
                 base = data.get("base") or {}
                 if OWN["info"].get("band") and not base.get("cover"):
                     base = {**base, "no_flip": True}
-                vs = random_variants(base, int(data["random"]))
+                vs = random_variants(base, int(data["random"]), platform=data.get("platform"))
             else:
                 vs = (data.get("variants") or [])[:5]
             if not vs:
