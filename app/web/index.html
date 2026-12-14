@@ -95,6 +95,11 @@
   .spacer { flex: 1; }
 
   /* ---------- плашка «доступна новая версия» ---------- */
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .seg button { text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line2); cursor: pointer;
+    background: rgba(var(--deep-rgb), .55); color: var(--text); font: inherit; font-weight: 700; transition: .15s; }
+  .seg button small { display: block; margin-top: 4px; font-weight: 400; font-size: 12px; color: var(--muted); }
+  .seg button.on { border-color: rgb(var(--acc-rgb)); background: rgba(var(--acc-rgb), .16); box-shadow: 0 0 0 1px rgb(var(--acc-rgb)) inset; }
   .update-bar { display: none; align-items: center; gap: 14px; margin: -8px 0 20px; padding: 14px 18px; border-radius: 16px;
     border: 1px solid rgba(255, 201, 102, .45); background: linear-gradient(90deg, rgba(255, 201, 102, .16), rgba(var(--acc-rgb), .12));
     box-shadow: 0 0 18px rgba(255, 201, 102, .15); }
@@ -1449,6 +1454,11 @@
           <div class="inline"><input id="oPath" type="text" placeholder="Путь к видео (или нажми «Выбрать…»)"><button class="btn small" onclick="ownPick()">Выбрать…</button>
             <button class="btn small" onclick="ownPickMany()" title="Обработать сразу несколько видео с одинаковыми настройками">Несколько…</button></div></div>
         <div id="oBatchList" class="queue"></div>
+        <div class="field" style="margin-top:14px"><label>Под какую площадку уникализировать</label>
+          <div class="seg" id="oPlat">
+            <button type="button" data-p="tiktok" onclick="setPlat('tiktok')">📱 TikTok / Reels / Shorts<small>вертикальное 9:16 — горизонтальное видео переделаю в вертикальное</small></button>
+            <button type="button" data-p="youtube" onclick="setPlat('youtube')">▶️ YouTube<small>кадр как в исходнике (16:9), рамка, звук под Content ID</small></button>
+          </div></div>
         <label class="opt" style="margin-top:12px"><input type="checkbox" class="cb" id="oTr" checked><span class="sw"></span> Распознать речь для новых субтитров</label>
         <div class="owait" id="oWaitA" style="display:none"><div class="spin"></div><span id="oWaitMsg">Анализирую…</span></div>
         <div class="mfoot"><button class="btn" onclick="closeOwn()">Отмена</button><button class="btn primary" id="oGoA" onclick="ownAnalyze()">Дальше →</button></div>
@@ -2133,7 +2143,9 @@ function showOwnB() {
   $("oLinesBox").style.display = (OI.lines || []).length ? "block" : "none";
   if (!(OI.lines || []).length) $("oSubs").value = "off";
   $("oInfo").textContent = `${fileName(OI.path)} · ${OI.width}×${OI.height} · ${Math.round(OI.duration)} с · ` +
-    (OI.band ? "старые субтитры найдены — проверь жёлтую рамку" : "вшитых субтитров не нашла — при необходимости укажи полосу ползунками");
+    (OI.band ? "старые субтитры найдены — проверь жёлтую рамку" : "вшитых субтитров не нашла — при необходимости укажи полосу ползунками") +
+    " · площадка: " + (PLAT === "youtube" ? "YouTube, кадр как в исходнике"
+      : (OI.width > OI.height * 1.05 ? "TikTok — переделаю в вертикальное 9:16" : "TikTok / Reels / Shorts"));
   $("oStepA").classList.remove("on"); $("oStepB").classList.add("on"); drawBand();
   VARS = [readVar()]; VCUR = 0; drawVTabs();
 }
@@ -2144,6 +2156,13 @@ function drawBand() {
   const b = $("oBand"); b.style.display = $("oCover").value === "off" ? "none" : "block";
   b.style.top = y0 + "%"; b.style.height = (y1 - y0) + "%";
 }
+let PLAT = (() => { try { return localStorage.getItem("cf_plat") || "tiktok"; } catch (e) { return "tiktok"; } })();
+let PLAT_SET = false;   // выбрал ли человек площадку сам — тогда не подменяем её по форме кадра
+function setPlat(p, auto) {
+  PLAT = p === "youtube" ? "youtube" : "tiktok";
+  if (!auto) { PLAT_SET = true; try { localStorage.setItem("cf_plat", PLAT); } catch (e) {} }
+  document.querySelectorAll("#oPlat button").forEach(b => b.classList.toggle("on", b.dataset.p === PLAT));
+}
 async function ownRender() {
   if (!OI && OBATCH.length > 1) {
     if (insertsPayload() === null) return;
@@ -2151,7 +2170,7 @@ async function ownRender() {
       paths: OBATCH, transcribe: $("oTr").checked, subs_style: $("oSubs").value, cover_mode: $("oCover").value,
       same_place: $("oSamePlace").checked, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked,
       grain: $("oGrain").checked, hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
-      speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [], strip_meta: $("oStrip").checked,
+      speed: +$("oSpeed").value, rotate: $("oRot").value, inserts: insertsPayload() || [], strip_meta: $("oStrip").checked, platform: PLAT,
       ...($("oRand").checked ? { random: randN(), ...randTexts() } : VARS.length > 1 ? { variants: (VARS[VCUR] = readVar(), VARS) } : {}) });
     if (r.error) { alert(r.error); return; }
     closeOwn(); $("clips").innerHTML = ""; shownClips = 0; viewingOld = false; window.scrollTo({ top: 0, behavior: "smooth" }); refresh();
@@ -2163,7 +2182,7 @@ async function ownRender() {
   VARS[VCUR] = readVar();
   if ($("oRand").checked) {
     const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
-    const body = { random: randN(), strip_meta: $("oStrip").checked, ...randTexts(),
+    const body = { random: randN(), strip_meta: $("oStrip").checked, platform: PLAT, ...randTexts(),
                    base: { ...readVar(), cover: { y0, y1, mode: $("oCover").value }, inserts, ...(subs_y != null ? { subs_y } : {}) } };
     if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
     const r = await api("/api/own_variants", body);
@@ -2174,7 +2193,7 @@ async function ownRender() {
   if (VARS.length > 1) {
     const cover = { y0, y1, mode: $("oCover").value };
     const subs_y = ($("oSamePlace").checked && $("oCover").value !== "off") ? (y0 + y1) / 2 : null;
-    const body = { strip_meta: $("oStrip").checked, variants: VARS.map(v => ({ ...v, cover, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
+    const body = { strip_meta: $("oStrip").checked, platform: PLAT, variants: VARS.map(v => ({ ...v, cover, inserts, ...(subs_y != null ? { subs_y } : {}) })) };
     if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
     const r = await api("/api/own_variants", body);
     if (r.error) { alert(r.error); return; }
@@ -2185,7 +2204,7 @@ async function ownRender() {
     subs_style: $("oSubs").value, look: $("oLook").value, radius: +$("oRad").value, vignette: $("oVig").checked, grain: $("oGrain").checked,
     hook: $("oHook").value.trim(), endcard: $("oEnd").value.trim(), use_assets: $("oAssets").checked,
     cover: { y0, y1, mode: $("oCover").value }, speed: +$("oSpeed").value, rotate: $("oRot").value, inserts,
-    strip_meta: $("oStrip").checked,
+    strip_meta: $("oStrip").checked, platform: PLAT,
   };
   if ($("oSamePlace").checked && $("oCover").value !== "off") body.subs_y = (y0 + y1) / 2;
   if ($("oLinesBox").style.display !== "none" && $("oLines").value !== OI.lines0) body.sub_lines = $("oLines").value.split("\n");
@@ -2730,6 +2749,7 @@ async function runSplit() {
   refresh();
 }
 
+setPlat(PLAT, true);
 refresh(); loadHistory();
 api("/api/library").then(l => { LIB = l; $("libCnt").textContent = l.length || ""; });
 let DISMISSED = null, LASTQ = null, LASTLOG = [0, null];
