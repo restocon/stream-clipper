@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -101,8 +102,46 @@ def _claude(texts, src, target, country, key, model):
     return [x.strip() for x in arr]
 
 
-def translate(texts, src, target, country, ai_key=None, ai_model=None):
-    if ai_key:
+DEEPL_TARGET = {"pt-BR": "PT-BR", "pt-PT": "PT-PT", "en": "EN-US", "es-AR": "ES-419", "es-MX": "ES-419",
+                "es-CL": "ES-419", "es-ES": "ES"}
+
+
+def _deepl(texts, src, target, key):
+    """DeepL API (Free — ключ оканчивается на :fx, 500 000 символов в месяц бесплатно)."""
+    host = "https://api-free.deepl.com" if key.strip().endswith(":fx") else "https://api.deepl.com"
+    tl = DEEPL_TARGET.get(target) or base_lang(target).upper()
+    out = []
+    for i in range(0, len(texts), 40):
+        body = {"text": texts[i:i + 40], "target_lang": tl, "formality": "prefer_less",
+                "context": "Живая речь стримера во время игры, разговорный стиль."}
+        if src:
+            body["source_lang"] = base_lang(src).upper()
+        req = urllib.request.Request(host + "/v2/translate", data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Authorization": "DeepL-Auth-Key " + key.strip(),
+                                              "Content-Type": "application/json", "User-Agent": "ContentFarm"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            msg = {403: "DeepL не принял ключ — проверь его", 456: "в DeepL закончились бесплатные символы на этот месяц",
+                   400: "DeepL не поддерживает этот язык"}.get(e.code, f"ошибка DeepL {e.code}")
+            raise RuntimeError(msg)
+        out += [t.get("text", "").strip() for t in data.get("translations") or []]
+    if len(out) != len(texts):
+        raise RuntimeError("DeepL вернул не все фразы")
+    return out
+
+
+def translate(texts, src, target, country, ai_key=None, ai_model=None, engine="auto", deepl_key=None):
+    """engine: auto (DeepL → Claude → Google, что есть) | deepl | claude | google."""
+    if engine in ("auto", "deepl") and deepl_key:
+        try:
+            out = _deepl(texts, src, target, deepl_key)
+            log("Перевод: DeepL")
+            return out
+        except Exception as e:
+            log(f"DeepL не перевёл ({str(e)[:90]}) — пробую дальше")
+    if engine in ("auto", "claude") and ai_key:
         try:
             out = _claude(texts, src, target, country, ai_key, ai_model)
             log("Перевод: Claude")
@@ -208,7 +247,8 @@ def _duration(video):
 
 # ---------------------------------------------------------------- главное
 def voiceover(video, words, target, country, key, work, models_dir, voice=None, quality="eco",
-              src_lang=None, ai_key=None, ai_model=None, keep_bg=True, on_progress=None):
+              src_lang=None, ai_key=None, ai_model=None, keep_bg=True, on_progress=None,
+              engine="auto", deepl_key=None):
     """Возвращает (путь к WAV с новой озвучкой поверх фона, слова на новом языке со временем ролика)."""
     os.makedirs(work, exist_ok=True)
     prog = on_progress or (lambda p: None)
@@ -216,7 +256,7 @@ def voiceover(video, words, target, country, key, work, models_dir, voice=None, 
     if not ph:
         raise DubError("В видео не нашлась речь — нечего переводить")
     log(f"Речь разбита на фразы: {len(ph)}. Перевожу на «{country}»…")
-    texts = translate([p["text"] for p in ph], src_lang, target, country, ai_key, ai_model)
+    texts = translate([p["text"] for p in ph], src_lang, target, country, ai_key, ai_model, engine, deepl_key)
     prog(0.1)
     chars = sum(len(t) for t in texts)
     rate = MODELS.get(quality, MODELS["eco"])[1]
