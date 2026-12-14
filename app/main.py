@@ -79,6 +79,7 @@ DEFAULTS = {
     "strip_meta": True,      # убирать метаданные из готовых клипов
     "theme": "jungle",       # оформление: jungle | ocean | space | sunset | graphite
     "eleven_key": "",        # ключ ElevenLabs — для локализации (озвучка тем же голосом на другом языке)
+    "deepl_key": "",         # ключ DeepL API (Free) — перевод для локализации
     "eleven_voice": "",      # голос для дешёвой локализации (id готового голоса ElevenLabs)
     "loc_mode": "tts",       # локализация: tts — текст + готовый голос (дёшево) | dub — дубляж с клоном голоса (дорого)
     "sidebar": "open",       # меню слева: open | mini
@@ -629,12 +630,14 @@ def localize_job(req):
             _on_log("Распознаю речь в видео…", 0.02)
             src = analyze(path, work, settings["quality"] if settings.get("quality") not in (None, "", "off") else "small",
                           req.get("source_lang") or None, True)
-            ai_key = (settings.get("api_key") or "").strip() if req.get("ai_translate", True) else ""
+            engine = req.get("translator") or ("auto" if req.get("ai_translate", True) else "google")
+            ai_key = (settings.get("api_key") or "").strip()
             audio, words = voiceover.voiceover(
                 path, _load_words(src), target, cname, ekey, work, os.path.join(DATA, "models"),
                 voice=req.get("voice") or settings.get("eleven_voice") or None, quality=req.get("tts_quality") or "eco",
                 src_lang=req.get("source_lang") or None, ai_key=ai_key or None, ai_model=Config().llm_model,
-                keep_bg=req.get("keep_bg", True),
+                keep_bg=req.get("keep_bg", True), engine=engine,
+                deepl_key=(settings.get("deepl_key") or "").strip() or None,
                 on_progress=lambda p: _set_progress(0.05 + p * 0.45))
             localize.mux(path, audio, dubbed)
         _on_log("Озвучка готова. Готовлю видео…", 0.5)
@@ -1520,8 +1523,10 @@ class Handler(BaseHTTPRequestHandler):
                 st = dict(state)
                 st["log"] = list(state["log"])
                 st["clips"] = list(state["clips"])
-            st["settings"] = {k: v for k, v in settings.items() if k not in ("api_key", "eleven_key")}
+            st["settings"] = {k: v for k, v in settings.items() if k not in ("api_key", "eleven_key", "deepl_key")}
             st["settings"]["eleven_key"] = bool((settings.get("eleven_key") or "").strip())  # только «есть ли ключ»
+            st["settings"]["deepl_key"] = bool((settings.get("deepl_key") or "").strip())
+            st["settings"]["has_ai_key"] = bool((settings.get("api_key") or "").strip())
             st["has_key"] = bool(settings["api_key"].strip())
             st["version"] = VERSION
             st["update"] = dict(update_check.update_info)
@@ -1714,6 +1719,9 @@ class Handler(BaseHTTPRequestHandler):
             key = (data.get("eleven_key") or "").strip()
             if key:
                 settings["eleven_key"] = key
+            dk = (data.get("deepl_key") or "").strip()
+            if dk:
+                settings["deepl_key"] = dk
             if data.get("voice"):
                 settings["eleven_voice"] = str(data["voice"])[:64]
             if data.get("mode") in ("tts", "dub"):
@@ -1727,7 +1735,8 @@ class Handler(BaseHTTPRequestHandler):
                 state.update(running=True, message="Начинаю…", progress=None, log=[], result=None, clips=[],
                              error=None, out_dir=None, started=time.time(), finished=None, task="localize",
                              queue=[{"source": os.path.basename(path), "status": "wait"}])
-            print("Локализация:", json.dumps({k: v for k, v in data.items() if k != "eleven_key"}, ensure_ascii=False)[:400])
+            print("Локализация:", json.dumps({k: v for k, v in data.items() if k not in ("eleven_key", "deepl_key")},
+                                             ensure_ascii=False)[:400])
             threading.Thread(target=localize_job, args=({**data, "path": path},), daemon=True).start()
             return self._json({"ok": True})
 
