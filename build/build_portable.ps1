@@ -8,6 +8,7 @@
     2. Кладёт рядом библиотеки Microsoft Visual C++ (нужны numpy, onnxruntime, ctranslate2).
     3. Ставит библиотеки из build\requirements-win.lock (точные версии + sha256) в runtime\Lib\site-packages.
     4. Скачивает ffmpeg (shared-сборка BtbN, зафиксированная версия) в ffmpeg\ и проверяет sha256.
+       Плюс запасной ffmpeg 7.0.2 (gyan.dev) в ffmpeg-legacy\ для Windows 10 до версии 1703 (LTSB 2016 и т. п.).
     5. Собирает лаунчер "Content Farm.exe" (windres + gcc из MinGW).
     6. Копирует app\ и "Прочитай меня.txt", вписывает номер версии.
     7. Проверяет, что в сборке есть все файлы релиза v1.0, и упаковывает dist\ContentFarm.zip.
@@ -69,6 +70,14 @@ $FFMPEG_SHA256 = "3acfac1de6fbf541dc06ab892596a8682ea84eeadde69aa70e0e861a1bd59c
 $FFMPEG_BTBN   = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-02-15-56/$FFMPEG_NAME.zip"
 $FFMPEG_FILES  = @("ffmpeg.exe", "ffprobe.exe", "avcodec-63.dll", "avdevice-63.dll", "avfilter-12.dll",
                    "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll")
+
+# Запасной ffmpeg для Windows 10 до 1703 (сборка < 15063): свежий ffmpeg там падает — нет SetThreadDescription
+# в kernel32. 7.0.2 подключает её, только если она есть. Выбирает папку app\main.py.
+$FFMPEG_LEGACY_NAME   = "ffmpeg-7.0.2-full_build-shared"
+$FFMPEG_LEGACY_SHA256 = "216feea30258c17628f666e20a2536da7bb50171e6e583a768968e11ceafc8a3"
+$FFMPEG_LEGACY_URL    = "https://github.com/GyanD/codexffmpeg/releases/download/7.0.2/$FFMPEG_LEGACY_NAME.zip"
+$FFMPEG_LEGACY_FILES  = @("ffmpeg.exe", "ffprobe.exe", "avcodec-61.dll", "avdevice-61.dll", "avfilter-10.dll",
+                          "avformat-61.dll", "avutil-59.dll", "postproc-58.dll", "swresample-5.dll", "swscale-8.dll")
 
 # MinGW (gcc + windres) для лаунчера, сборка WinLibs
 $MINGW_URL    = "https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-14.0.0-ucrt-r2/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r2.zip"
@@ -220,6 +229,16 @@ $ffDest = Join-Path $Stage "ffmpeg"
 New-Item -ItemType Directory -Force -Path $ffDest | Out-Null
 foreach ($f in $FFMPEG_FILES) { Copy-Item (Join-Path $ffTmp "$FFMPEG_NAME\bin\$f") $ffDest -Force }
 
+Write-Host "   запасной ffmpeg для старых Windows 10 ($FFMPEG_LEGACY_NAME)"
+$ffLegacyMirror = "https://github.com/$Repo/releases/download/build-deps/$FFMPEG_LEGACY_NAME.zip"
+$ffLegacyZip = Get-Pinned @($FFMPEG_LEGACY_URL, $ffLegacyMirror) $FFMPEG_LEGACY_SHA256 "$FFMPEG_LEGACY_NAME.zip"
+$ffLegacyTmp = Join-Path $Tools "ffmpeg-legacy"
+if (Test-Path $ffLegacyTmp) { Remove-Item $ffLegacyTmp -Recurse -Force }
+Expand-Zip $ffLegacyZip $ffLegacyTmp
+$ffLegacyDest = Join-Path $Stage "ffmpeg-legacy"
+New-Item -ItemType Directory -Force -Path $ffLegacyDest | Out-Null
+foreach ($f in $FFMPEG_LEGACY_FILES) { Copy-Item (Join-Path $ffLegacyTmp "$FFMPEG_LEGACY_NAME\bin\$f") $ffLegacyDest -Force }
+
 # ---------------------------------------------------------------------------
 # 5. Лаунчер
 # ---------------------------------------------------------------------------
@@ -296,6 +315,7 @@ if (-not $SkipSmokeTest) {
              "assert version.VERSION == '$Version', version.VERSION; print('ok', sys.version.split()[0], version.VERSION)"
     Invoke-Native $python @("-c", $smoke)
     Invoke-Native (Join-Path $ffDest "ffmpeg.exe") @("-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=0.2", "-f", "null", "-")
+    Invoke-Native (Join-Path $ffLegacyDest "ffmpeg.exe") @("-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=0.2", "-c:v", "libx264", "-f", "null", "-")
     Invoke-Native (Join-Path $Runtime "Scripts\deno.exe") @("--version")
     Get-ChildItem $Stage -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 }
