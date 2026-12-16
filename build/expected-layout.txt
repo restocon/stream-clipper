@@ -11,6 +11,16 @@ ffmpeg/ffmpeg.exe
 ffmpeg/ffprobe.exe
 ffmpeg/swresample-7.dll
 ffmpeg/swscale-10.dll
+ffmpeg-legacy/avcodec-61.dll
+ffmpeg-legacy/avdevice-61.dll
+ffmpeg-legacy/avfilter-10.dll
+ffmpeg-legacy/avformat-61.dll
+ffmpeg-legacy/avutil-59.dll
+ffmpeg-legacy/ffmpeg.exe
+ffmpeg-legacy/ffprobe.exe
+ffmpeg-legacy/postproc-58.dll
+ffmpeg-legacy/swresample-5.dll
+ffmpeg-legacy/swscale-8.dll
 runtime/LICENSE.txt
 runtime/Lib/site-packages/Cryptodome
 runtime/Lib/site-packages/_brotli.cp312-win_amd64.pyd
