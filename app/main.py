@@ -27,9 +27,25 @@ _logf = open(os.path.join(DATA, "log.txt"), "a", encoding="utf-8", buffering=1)
 sys.stdout = sys.stderr = _logf
 print(f"\n===== запуск {time.strftime('%Y-%m-%d %H:%M:%S')} =====")
 
+
+def _ffmpeg_dir():
+    """Свежий ffmpeg (avcodec-63) импортирует SetThreadDescription из kernel32 — её нет в Windows 10
+    до 1703 (сборка 15063), например в LTSB 2016 (1607), и ffmpeg там не запускается.
+    Для таких систем в сборке лежит ffmpeg-legacy (7.0.2, gyan.dev): он берёт эту функцию, только если она есть."""
+    legacy = os.path.join(ROOT, "ffmpeg-legacy")
+    try:
+        if sys.platform == "win32" and sys.getwindowsversion().build < 15063 \
+                and os.path.isfile(os.path.join(legacy, "ffmpeg.exe")):
+            print(f"Windows build {sys.getwindowsversion().build} < 15063 — использую ffmpeg-legacy")
+            return legacy
+    except Exception:
+        pass
+    return os.path.join(ROOT, "ffmpeg")
+
+
 # встроенные инструменты: ffmpeg и deno (нужен yt-dlp для YouTube)
 os.environ["PATH"] = os.pathsep.join([
-    os.path.join(ROOT, "ffmpeg"),
+    _ffmpeg_dir(),
     os.path.join(ROOT, "runtime", "Scripts"),
     os.environ.get("PATH", ""),
 ])
