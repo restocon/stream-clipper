@@ -14,7 +14,8 @@ import threading
 
 import numpy as np
 
-from .data import LEAGUES, TeamNames, display, load_matches
+from .data import TeamNames, display, load_matches
+from .leagues import LEAGUES, model_league
 from .elo import Elo
 from .goals import GoalsModel, probs_1x2, reweight
 
@@ -70,11 +71,13 @@ def _pt_der(n):
 
 
 class Predictor:
-    def __init__(self, geo="BR", data_dir=None, as_of: dt.date | None = None, matches=None):
-        self.geo = geo
-        self.lang = LEAGUES[geo]["lang"]
+    def __init__(self, league="bra1", data_dir=None, as_of: dt.date | None = None, matches=None):
+        if league == "BR":
+            league = "bra1"
+        self.league = model_league(league)
+        self.league_name = LEAGUES[self.league]["name"]
         if matches is None:
-            matches, self.source = load_matches(geo, data_dir)
+            matches, self.source = load_matches(self.league, data_dir, max_age_days=2 if data_dir else None)
         else:
             self.source = "передано"
         self.as_of = as_of or (matches[-1].date + dt.timedelta(days=1))
@@ -90,6 +93,7 @@ class Predictor:
             self.elo.update(m.home, m.away, m.hg, m.ag, m.season)
         self.elo.calibrate(xs, ys)
         self.goals = GoalsModel().fit(self.matches, self.as_of)
+        self.built_at = dt.datetime.now()
         last = self.matches[-1]
         self.season = last.season
         self.current_teams = sorted({m.home for m in self.matches if m.season == last.season} |
@@ -104,7 +108,8 @@ class Predictor:
         rows = sorted(((t, round(self.elo.get(t))) for t in cur), key=lambda r: -r[1])
         return [{"team": t, "elo": r, "rank": i + 1} for i, (t, r) in enumerate(rows)]
 
-    def predict(self, home: str, away: str, odds=None) -> dict:
+    def predict(self, home: str, away: str, odds=None, newcomer: float | None = None) -> dict:
+        """newcomer — рейтинг для команд, которых нет в базе (в чемпионатах штатов это слабые клубы)."""
         warnings = []
         h, a = self._resolve(home, warnings), self._resolve(away, warnings)
         if h == a:
@@ -112,14 +117,21 @@ class Predictor:
         for t in (h, a):
             if not self.goals.known(t):
                 warnings.append(f"{t}: мало свежих матчей в базе — прогноз по ней менее точный")
-        pe = self.elo.probs(h, a)
-        mat = self.goals.matrix(h, a)
+        saved_nc = self.elo.newcomer
+        if newcomer is not None:
+            self.elo.newcomer = newcomer
+        try:
+            pe = self.elo.probs(h, a)
+        finally:
+            self.elo.newcomer = saved_nc
+        weak = newcomer is not None and newcomer < 1350
+        mat = self.goals.matrix(h, a, weak_unknown=weak)
         pg = probs_1x2(mat)
         pm = implied(odds) if odds else None
         p = blend(pe, pg, pm)
         mat = reweight(mat, p)
         (sh, sa), sp, outcome = pick_score(mat, p)
-        lh, la = self.goals.xg(h, a)
+        lh, la = self.goals.xg(h, a, weak)
 
         top = sorted(((float(mat[i, j]), i, j) for i in range(mat.shape[0]) for j in range(mat.shape[1])), reverse=True)[:6]
         conf = max(p)
@@ -235,8 +247,11 @@ _cache: dict = {}
 _lock = threading.Lock()
 
 
-def get_predictor(geo="BR", data_dir=None, refresh=False) -> Predictor:
+def get_predictor(league="bra1", data_dir=None, refresh=False) -> Predictor:
+    league = model_league("bra1" if league == "BR" else league)
     with _lock:
-        if refresh or geo not in _cache:
-            _cache[geo] = Predictor(geo, data_dir)
-        return _cache[geo]
+        p = _cache.get(league)
+        # раз в сутки пересобираем (подтянутся свежие результаты)
+        if refresh or p is None or (dt.datetime.now() - p.built_at).total_seconds() > 86400:
+            p = _cache[league] = Predictor(league, data_dir)
+        return p

@@ -85,19 +85,21 @@ class GoalsModel:
     def known(self, team: str) -> bool:
         return team in self.idx
 
-    def _s(self, team):
+    def _s(self, team, weak=False):
         if team in self.idx:
             i = self.idx[team]
             return self.att[i], self.dfn[i]
+        if weak:
+            return 0.62, 1.45  # маленький клуб (чемпионат штата): заметно слабее Série A
         return 0.86, 1.12  # новичок лиги (поднялся из Série B): чуть слабее среднего
 
-    def xg(self, home: str, away: str):
-        ah, dh = self._s(home)
-        aa, da = self._s(away)
+    def xg(self, home: str, away: str, weak_unknown=False):
+        ah, dh = self._s(home, weak_unknown)
+        aa, da = self._s(away, weak_unknown)
         return float(self.mu * self.home * ah * da), float(self.mu * aa * dh)
 
-    def matrix(self, home: str, away: str) -> np.ndarray:
-        lh, la = self.xg(home, away)
+    def matrix(self, home: str, away: str, weak_unknown=False) -> np.ndarray:
+        lh, la = self.xg(home, away, weak_unknown)
         m = np.outer(_pois(lh), _pois(la))
         r = self.rho
         m[0, 0] *= 1 - lh * la * r
