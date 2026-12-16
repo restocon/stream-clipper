@@ -88,6 +88,8 @@ DEFAULTS = {
     "foot_geo": "BR",        # футбол: выбранная страна
     "news_voice": "",        # футбол: голос новостей (ElevenLabs), пусто — как в локализации
     "news_photo": True,      # футбол: брать фото из статьи
+    "foot_voice": True,      # футбол: ролики с голосом (диктор в залипалках, озвучка новостей)
+    "foot_voice_quality": "eco",  # eco — Flash v2.5 (дёшево) | hq — Multilingual v2
 }
 THEMES = ("jungle", "ocean", "space", "sunset", "graphite")
 
@@ -1652,6 +1654,8 @@ def zalip_job(prog, req):
         m["probs"] = r["probs"]
     else:
         score = tuple(int(x) for x in req["score"])
+    from football import voice as VC
+    vcfg = VC.voice_cfg(settings, DATA, required=settings.get("foot_voice", True))
     fmts = list(zalip.FORMATS)
     n = max(1, min(10, int(req.get("variants") or 1)))
     want = req.get("fmt") or "random"
@@ -1662,8 +1666,13 @@ def zalip_job(prog, req):
     for i in range(n):
         f = want if want != "random" else fmts[i % len(fmts)]
         path = os.path.join(out_dir, f"{autopilot.safe(m['home'], 20)} x {autopilot.safe(m['away'], 20)} - {f} - {time.strftime('%H%M%S')}-{i + 1}.mp4")
-        r = zalip.make_video(m, score, path, fmt=f, lang=GEOS[geo]["lang"], quality=req.get("quality", "std"), theme=th0 + i,
+        r = zalip.make_video(m, score, path, fmt=f, lang=GEOS[geo]["lang"], quality=req.get("quality", "std"), theme=th0 + i, voice=vcfg,
                              progress=lambda msg, p=None, i=i: prog(f"Ролик {i + 1}/{n}: {msg}", (i + (p or 0)) / n))
+        try:
+            from football import results as RS
+            RS.record(DATA, dict(m, score_home=score[0], score_away=score[1]), path, geo)
+        except Exception:
+            traceback.print_exc()
         r["caption"] = autopilot.zalip_caption(dict(m, score_home=score[0], score_away=score[1],
                                                     probs=m.get("probs") or {"home": 0, "draw": 0, "away": 0},
                                                     league=m.get("league") or "bra1"), r)
@@ -1680,13 +1689,29 @@ def news_job(prog, req):
     for i, it in enumerate(items):
         path = os.path.join(out_dir, f"Новость - {_safe_name(it['title'], 50)}.mp4")
         try:
-            r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std")),
+            r = news.make_news_video(it, path, geo, dict(settings, quality=req.get("quality", "std"), _data_dir=DATA),
                                      progress=lambda msg, p=None, i=i: prog(f"Новость {i + 1}/{len(items)}: {msg}", (i + (p or 0)) / len(items)))
             res.append(r)
         except Exception as e:
             traceback.print_exc()
+            if "ElevenLabs" in str(e):
+                raise
             prog(f"Новость пропущена: {e}")
     return {"videos": res, "folder": out_dir}
+
+
+def proof_job(prog, req):
+    from football import results as RS, autopilot
+    items = RS.load(DATA)
+    it = next((i for i in items if i["key"] == req.get("key")), None)
+    if not it or it["status"] not in ("exact", "outcome"):
+        raise ValueError("Этот прогноз не сбылся или ещё не проверен")
+    out_dir = _foot_dir("Подтверждения")
+    path = os.path.join(out_dir, f"Подтверждение - {autopilot.safe(it['home'], 20)} x {autopilot.safe(it['away'], 20)}.mp4")
+    r = RS.make_proof_video(it, items, path, dict(settings, quality=req.get("quality", "std")), DATA, progress=prog)
+    it["proof"] = path
+    RS.save(DATA, items)
+    return {"videos": [r], "folder": out_dir}
 
 
 def autopilot_job(prog, req):
@@ -1696,6 +1721,9 @@ def autopilot_job(prog, req):
 
 
 def _start_foot(kind, fn, req):
+    if settings.get("foot_voice", True) and not (settings.get("eleven_key") or "").strip():
+        return {"error": "Нет ключа ElevenLabs — ролики будут без голоса. Вставь ключ в блоке «🎙 Голос» "
+                         "или сними галочку «С голосом».", "need_key": True}
     with state_lock:
         if state["running"]:
             return {"error": "Дождись окончания текущей обработки"}
@@ -1787,6 +1815,16 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/football/fixtures":
                     return self._json(football_fixtures(qs.get("geo", ["BR"])[0], int(qs.get("days", ["3"])[0]),
                                                         qs.get("scope", ["auto"])[0]))
+                if u.path == "/api/football/voice_info":
+                    from clipper import voiceover
+                    key = (settings.get("eleven_key") or "").strip()
+                    return self._json({"has_key": bool(key), "credits": voiceover.credits_left(key) if key else None,
+                                       "voices": voiceover.list_voices(key), "voice": settings.get("news_voice") or "",
+                                       "on": settings.get("foot_voice", True), "quality": settings.get("foot_voice_quality", "eco")})
+                if u.path == "/api/football/ledger":
+                    from football import results as RS
+                    items = RS.load(DATA)
+                    return self._json({"items": items[::-1][:200], "stats": RS.stats(items)})
                 if u.path == "/api/football/news":
                     from football import news
                     geo = qs.get("geo", ["BR"])[0]
@@ -1888,6 +1926,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(dict(football_info(lg), updated=n))
                 if u.path == "/api/football/backtest":
                     return self._json(football_backtest(data.get("league") or "bra1"))
+                if u.path == "/api/football/voice_test":
+                    from football import voice as VC, zalip as ZL
+                    cfg = VC.voice_cfg(settings, DATA, required=True)
+                    clip, _ = VC.say("Olá! Daqui a pouco tem Flamengo contra Palmeiras. Vamos ver o resultado!", cfg, "pt")
+                    d = os.path.join(settings["output_dir"], "Футбол")
+                    os.makedirs(d, exist_ok=True)
+                    fn = os.path.join(d, "Проба голоса.wav")
+                    ZL.write_wav(fn, clip / (abs(clip).max() or 1) * 0.9)
+                    return self._json({"file": fn})
+                if u.path == "/api/football/check":
+                    from football import results as RS
+                    ch = RS.check(DATA)
+                    items = RS.load(DATA)
+                    return self._json({"changed": len(ch), "items": items[::-1][:200], "stats": RS.stats(items)})
+                if u.path == "/api/football/proof":
+                    return self._json(_start_foot("proof", proof_job, data))
                 if u.path == "/api/football/zalip":
                     return self._json(_start_foot("zalip", zalip_job, data))
                 if u.path == "/api/football/news_make":
