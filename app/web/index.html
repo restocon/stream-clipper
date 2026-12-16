@@ -313,6 +313,21 @@
   .bigdrop .bd-i { font-size: 44px; } .bigdrop h3 { margin: 10px 0 6px; font-size: 18px; }
   .lgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin-top: 16px; }
   .lgrid .full { grid-column: 1 / -1; }
+  .fbars { display: grid; gap: 8px; margin-top: 12px; }
+  .fbar { display: grid; grid-template-columns: 170px 1fr 56px; align-items: center; gap: 10px; font-size: 14px; }
+  .fbar .tr { height: 12px; border-radius: 999px; background: rgba(var(--acc-rgb), .12); overflow: hidden; }
+  .fbar .tr i { display: block; height: 100%; border-radius: 999px; background: rgb(var(--acc-rgb)); }
+  .fbar b { text-align: right; }
+  .fscore { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 6px 0 4px; flex-wrap: wrap; }
+  .fscore .tm { font-size: 20px; font-weight: 700; min-width: 140px; text-align: center; }
+  .fscore .sc { font-size: 46px; font-weight: 800; letter-spacing: 2px; padding: 4px 22px; border-radius: 16px; background: rgba(var(--acc-rgb), .16); border: 1px solid var(--line2); }
+  .fchips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .fchips span { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; background: rgba(var(--acc-rgb), .12); border: 1px solid var(--line2); }
+  .ffacts { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; }
+  .ffacts .pt { color: var(--muted); font-size: 13px; }
+  .ftbl { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 10px; }
+  .ftbl td, .ftbl th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  .ftbl td.n, .ftbl th.n { text-align: right; }
   .lsteps { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
   .lsteps span { font-size: 12.5px; padding: 6px 11px; border-radius: 999px; background: rgba(var(--acc-rgb), .14); border: 1px solid var(--line2); color: var(--tint); }
   @media (max-width: 900px) { .lgrid { grid-template-columns: 1fr; } }
@@ -1003,6 +1018,8 @@
     <button class="nitem" data-pg="own" data-tip="Уникализация видео" onclick="showPage('own')"><span class="ni">🎨</span><span class="nl">Уникализация видео</span><i class="nb"></i></button>
     <button class="nitem" data-pg="loc" data-tip="Локализация" onclick="showPage('loc')"><span class="ni">🌍</span><span class="nl">Локализация</span><i class="nb"></i></button>
     <button class="nitem" data-pg="meta" data-tip="Убрать метаданные" onclick="showPage('meta')"><span class="ni">🧹</span><span class="nl">Убрать метаданные</span><i class="nb"></i></button>
+    <div class="nav-sec">Футбол</div>
+    <button class="nitem" data-pg="foot" data-tip="Прогнозы матчей" onclick="showPage('foot')"><span class="ni">⚽</span><span class="nl">Прогнозы матчей</span><i class="nb"></i></button>
     <div class="nav-sec">Файлы</div>
     <button class="nitem" data-pg="lib" data-tip="Библиотека" onclick="showPage('lib')"><span class="ni">📚</span><span class="nl">Библиотека</span><span class="cnt" id="libCnt"></span></button>
     <button class="nitem" data-tip="Папка с клипами" onclick="openFolder()"><span class="ni">📁</span><span class="nl">Папка с клипами</span></button>
@@ -1258,6 +1275,35 @@
     <div class="hint" style="margin-top:12px" id="lHint"></div>
     <div class="mfoot" style="align-items:center"><label class="opt" style="margin-right:auto;white-space:nowrap"><input type="checkbox" class="cb" id="lStrip" onchange="$('strip_meta').checked=this.checked;saveSet()"><span class="sw"></span> 🧹 Убрать метаданные</label>
       <span class="rtotal" id="lTotal"></span><button class="btn primary" id="lGo" onclick="runLoc()">🌍 Локализовать</button></div>
+  </div>
+</div>
+
+<div id="pageFoot" class="page">
+  <div class="phead"><div class="pi">⚽</div><div><h1>Прогнозы матчей</h1><p>Агент-аналитик: сила команд, форма, дом/выезд, личные встречи, общие соперники и линия букмекеров → реалистичный счёт для ролика</p></div></div>
+  <div class="card">
+    <div class="lgrid">
+      <div class="field"><label>Гео / лига</label><select id="fGeo" onchange="footLoad()"></select></div>
+      <div class="field"><label>База матчей</label><div class="inline"><span class="hint" id="fBase" style="margin:0">загрузка…</span>
+        <button class="btn small" id="fUpd" onclick="footUpdate()">↻ Обновить базу</button></div></div>
+      <div class="field"><label>Хозяева</label><select id="fHome"></select></div>
+      <div class="field"><label>Гости</label><select id="fAway"></select></div>
+      <div class="field full"><label>Коэффициенты букмекера П1 / Х / П2 — необязательно, но точность заметно выше</label>
+        <div class="inline"><input id="fO1" type="text" placeholder="П1, напр. 1.85" style="max-width:150px"><input id="fO2" type="text" placeholder="Х, напр. 3.40" style="max-width:150px"><input id="fO3" type="text" placeholder="П2, напр. 4.50" style="max-width:150px"></div></div>
+    </div>
+    <div class="mfoot" style="align-items:center">
+      <label class="opt" style="margin-right:auto"><input type="checkbox" class="cb" id="fSave" checked><span class="sw"></span> Сохранять прогноз в папку «Футбол\Прогнозы» (для генератора роликов)</label>
+      <button class="btn primary" id="fGo" onclick="footPredict()">⚽ Сделать прогноз</button></div>
+  </div>
+  <div class="card" id="fRes" style="display:none"></div>
+  <div class="card">
+    <h3 style="margin:0 0 6px">Насколько модель точна</h3>
+    <div class="hint" style="margin:0">Проверка «вслепую» на прошлых сезонах: модель прогнозирует каждую неделю, зная только матчи до неё, и сверяется с реальным счётом.</div>
+    <div class="mfoot"><button class="btn small" id="fBt" onclick="footBacktest()">📊 Проверить на прошлых сезонах</button></div>
+    <div id="fBtRes"></div>
+  </div>
+  <div class="card">
+    <h3 style="margin:0 0 6px">Рейтинг силы команд (Elo)</h3>
+    <div id="fTable" class="hint" style="margin:0">—</div>
   </div>
 </div>
 
@@ -1816,14 +1862,14 @@ function clipCard(c, vertical) {
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
 const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
-const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", meta: "pageMeta", lib: "pageLib" };
+const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", foot: "pageFoot", meta: "pageMeta", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
   if (!PAGES[pg]) pg = "main";
   const was = CURPAGE; CURPAGE = pg;
   for (const [k, id] of Object.entries(PAGES)) $(id).classList.toggle("on", k === pg);
   document.querySelectorAll(".nitem[data-pg]").forEach(b => b.classList.toggle("on", b.dataset.pg === pg));
-  $("work").style.display = pg === "lib" ? "none" : "";
+  $("work").style.display = (pg === "lib" || pg === "foot") ? "none" : "";
   $("histWrap").dataset.hide = pg === "main" ? "" : "1";
   if ($("histWrap").dataset.hide) $("histWrap").style.display = "none"; else if (typeof loadHistory === "function") loadHistory();
   $("concatBar").style.display = pg === "main" ? "" : "none";
@@ -1831,6 +1877,7 @@ function showPage(pg) {
   if (pg === "react") openReact();
   if (pg === "own" && !OWN_INIT) { OWN_INIT = true; openOwn(); }
   if (pg === "loc") initLoc();
+  if (pg === "foot") initFoot();
   try { localStorage.setItem("cf_page", pg); } catch (e) {}
   if (was !== pg) window.scrollTo({ top: 0 });
 }
@@ -1840,6 +1887,89 @@ function toggleSide() {
   api("/api/settings", { sidebar: mini ? "mini" : "open" }).catch(() => {});
 }
 function goWork() { const st = $("status"); if (st) st.scrollIntoView({ behavior: "smooth", block: "start" }); }
+// ---------- футбол: прогнозы ----------
+let FOOT_INIT = false, FOOT_LAST = null;
+function footToast(msg) {
+  let t = $("fToast");
+  if (!t) { t = document.createElement("div"); t.id = "fToast";
+    t.style.cssText = "position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9999;padding:10px 18px;border-radius:12px;background:rgba(0,0,0,.82);color:#fff;font-size:14px;max-width:80vw;transition:opacity .3s";
+    document.body.appendChild(t); }
+  t.textContent = msg; t.style.opacity = "1";
+  clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = "0"; }, 3500);
+}
+const pct = x => Math.round(x * 100) + "%";
+async function initFoot() {
+  if (FOOT_INIT) return;
+  FOOT_INIT = true;
+  await footLoad();
+}
+function footFill(r) {
+  if (r.error) { $("fBase").textContent = r.error; return; }
+  if (!$("fGeo").options.length) $("fGeo").innerHTML = Object.entries(r.leagues).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("fGeo").value = r.geo;
+  const opts = r.teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  const h = $("fHome").value, a = $("fAway").value;
+  $("fHome").innerHTML = opts; $("fAway").innerHTML = opts;
+  if (h) $("fHome").value = h; if (a) $("fAway").value = a; else if (r.teams[1]) $("fAway").value = r.teams[1].id;
+  $("fBase").textContent = `${r.source}, сезон ${r.season}, матчи по ${r.data_until}`;
+  $("fTable").innerHTML = `<table class="ftbl"><tr><th>#</th><th>Команда</th><th class="n">Elo</th></tr>` +
+    r.table.map(t => `<tr><td>${t.rank}</td><td>${esc(t.name)}</td><td class="n">${t.elo}</td></tr>`).join("") + "</table>";
+}
+async function footLoad() {
+  $("fBase").textContent = "загрузка…";
+  footFill(await api("/api/football/info?geo=" + encodeURIComponent($("fGeo").value || "BR")));
+}
+async function footUpdate() {
+  const b = $("fUpd"); b.disabled = true; b.textContent = "Скачиваю…";
+  const r = await api("/api/football/update", { geo: $("fGeo").value || "BR" });
+  b.disabled = false; b.textContent = "↻ Обновить базу";
+  if (r.error) { footToast(r.error); return; }
+  footFill(r); footToast(`База обновлена: ${r.updated} матчей`);
+}
+async function footPredict() {
+  const home = $("fHome").value, away = $("fAway").value;
+  if (!home || !away || home === away) { footToast("Выбери две разные команды"); return; }
+  const o = ["fO1", "fO2", "fO3"].map(id => $(id).value.trim());
+  const odds = o.every(Boolean) ? o : null;
+  const b = $("fGo"); b.disabled = true;
+  const r = await api("/api/football/predict", { geo: $("fGeo").value || "BR", home, away, odds, save: $("fSave").checked });
+  b.disabled = false;
+  if (r.error) { footToast(r.error); return; }
+  FOOT_LAST = r;
+  const P = r.probs, mk = r.parts.market;
+  const bar = (name, v) => `<div class="fbar"><span>${esc(name)}</span><div class="tr"><i style="width:${pct(v)}"></i></div><b>${pct(v)}</b></div>`;
+  $("fRes").style.display = "";
+  $("fRes").innerHTML = `
+    <div class="fscore"><div class="tm">${esc(r.home_name)}</div><div class="sc">${r.score_home} : ${r.score_away}</div><div class="tm">${esc(r.away_name)}</div></div>
+    <div class="hint" style="text-align:center;margin:0">Самый вероятный счёт (${pct(r.score_prob)}) · уверенность: <b>${r.confidence}</b> · ожидаемые голы ${r.xg.home} — ${r.xg.away}</div>
+    <div class="fbars">${bar("Победа " + r.home_name, P.home)}${bar("Ничья", P.draw)}${bar("Победа " + r.away_name, P.away)}</div>
+    <div class="fchips"><span>Elo: ${r.elo.home} vs ${r.elo.away}</span>
+      <span>Рейтинги: ${r.parts.elo.map(pct).join(" / ")}</span><span>Модель голов: ${r.parts.goals.map(pct).join(" / ")}</span>
+      ${mk ? `<span>Линия: ${mk.map(pct).join(" / ")}</span>` : `<span>без коэффициентов</span>`}</div>
+    <div class="fchips">${r.top_scores.map(t => `<span>${t.score.replace("-", ":")} — ${pct(t.prob)}</span>`).join("")}</div>
+    <h3 style="margin:16px 0 0">Факты для ролика</h3>
+    <ul class="ffacts">${r.facts.items.map(f => `<li>${esc(f.ru)}<br><span class="pt">${esc(f.pt)}</span></li>`).join("")}</ul>
+    ${r.warnings.length ? `<div class="hint" style="color:#ffb86b">⚠ ${r.warnings.map(esc).join("<br>⚠ ")}</div>` : ""}
+    <div class="mfoot" style="align-items:center"><span class="hint" style="margin:0 auto 0 0">${r.saved ? "Сохранено: " + esc(r.saved) : ""}</span>
+      <button class="btn small" onclick="footCopy()">📋 Копировать JSON</button></div>`;
+}
+function footCopy() {
+  if (!FOOT_LAST) return;
+  navigator.clipboard.writeText(JSON.stringify(FOOT_LAST, null, 2)).then(() => footToast("Скопировано"), () => footToast("Не удалось скопировать"));
+}
+async function footBacktest() {
+  const b = $("fBt"); b.disabled = true; b.textContent = "Считаю…";
+  const r = await api("/api/football/backtest", { geo: $("fGeo").value || "BR" });
+  b.disabled = false; b.textContent = "📊 Проверить на прошлых сезонах";
+  if (r.error) { footToast(r.error); return; }
+  const row = (name, x, ex) => `<tr><td>${name}</td><td class="n">${pct(x.outcome_acc)}</td><td class="n">${ex ? pct(x.exact_acc) : "—"}</td><td class="n">${x.confident_acc != null ? pct(x.confident_acc) + " (" + x.confident_n + ")" : "—"}</td></tr>`;
+  $("fBtRes").innerHTML = `<table class="ftbl"><tr><th>Сезоны ${r.seasons[0]}–${r.seasons[1]}, ${r.model.matches} матчей</th><th class="n">Исход</th><th class="n">Точный счёт</th><th class="n">Уверенные (≥60%)</th></tr>
+    ${row("Модель без коэффициентов", r.model, true)}${row("Модель + линия букмекеров", r.with_odds, true)}
+    <tr><td>Только линия букмекеров</td><td class="n">${pct(r.market.outcome_acc)}</td><td class="n">—</td><td class="n">—</td></tr>
+    <tr><td>Для сравнения: «всегда хозяева 1:0»</td><td class="n">${pct(r.baseline.outcome_acc)}</td><td class="n">${pct(r.baseline.exact_acc)}</td><td class="n">—</td></tr></table>
+    <div class="hint">Главное — колонка «Уверенные»: когда модель даёт фавориту 60%+, она права примерно в 7 случаях из 10. Для роликов лучше брать именно такие матчи. Ни разу не выбран победителем явный аутсайдер, если указаны коэффициенты.</div>`;
+}
+
 // ---------- локализация ----------
 const LOC_COUNTRIES = [["BR", "Бразилия — португальский (Бразилия)"], ["AR", "Аргентина — испанский (Аргентина)"],
   ["MX", "Мексика — испанский (Мексика)"], ["CO", "Колумбия — испанский (Латинская Америка)"], ["CL", "Чили — испанский (Чили)"],
