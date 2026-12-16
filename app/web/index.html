@@ -325,6 +325,14 @@
   .fvid video { width: 100%; aspect-ratio: 9/16; border-radius: 10px; background: #000; }
   .fvid b { display: block; margin: 8px 0 4px; font-size: 13.5px; }
   .fvid .cap { color: var(--muted); font-size: 12px; max-height: 70px; overflow: auto; }
+  .fstats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .fstats div { background: rgba(var(--acc-rgb), .1); border: 1px solid var(--line2); border-radius: 14px; padding: 12px; text-align: center; }
+  .fstats b { display: block; font-size: 30px; }
+  .fstats span { font-size: 12.5px; color: var(--muted); }
+  .crow { display: grid; grid-template-columns: 150px 1fr 90px 90px 150px 190px; gap: 10px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .b-exact { background: #1f8f4a; color: #fff; } .b-outcome { background: #2f7d5c; color: #fff; } .b-miss { background: #7a2f2f; color: #fff; }
+  .b-pending { background: rgba(255,255,255,.12); } .b-void, .b-manual { background: rgba(255,255,255,.07); color: var(--muted); }
   .mrow { display: grid; grid-template-columns: 120px 1fr 90px 150px 120px; gap: 10px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   .mrow .why { color: var(--muted); font-size: 12px; }
   .nrow { display: grid; grid-template-columns: 28px 1fr 70px; gap: 8px; align-items: start; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
@@ -1038,6 +1046,7 @@
     <button class="nitem" data-pg="fauto" data-tip="Автопилот" onclick="showPage('fauto')"><span class="ni">🚀</span><span class="nl">Автопилот</span><i class="nb"></i></button>
     <button class="nitem" data-pg="fmatch" data-tip="Матчи и прогнозы" onclick="showPage('fmatch')"><span class="ni">📅</span><span class="nl">Матчи и прогнозы</span><i class="nb"></i></button>
     <button class="nitem" data-pg="fzalip" data-tip="Залипалки" onclick="showPage('fzalip')"><span class="ni">🎲</span><span class="nl">Залипалки</span><i class="nb"></i></button>
+    <button class="nitem" data-pg="fcheck" data-tip="Проверка прогнозов" onclick="showPage('fcheck')"><span class="ni">✅</span><span class="nl">Проверка прогнозов</span><i class="nb"></i></button>
     <button class="nitem" data-pg="fnews" data-tip="Новости" onclick="showPage('fnews')"><span class="ni">📰</span><span class="nl">Новости</span><i class="nb"></i></button>
     <button class="nitem" data-pg="fstats" data-tip="Аналитика" onclick="showPage('fstats')"><span class="ni">📊</span><span class="nl">Аналитика</span><i class="nb"></i></button>
     <div class="nav-sec">Файлы</div>
@@ -1309,11 +1318,19 @@
       <div class="field"><label>Вариантов залипалки на матч (разные форматы)</label><input id="aVar" type="number" min="1" max="4" value="2"></div>
       <div class="field"><label>Новостных роликов: минимум</label><input id="aNmin" type="number" min="0" max="10" value="1"></div>
       <div class="field"><label>Новостных роликов: максимум (в горячий день)</label><input id="aNmax" type="number" min="0" max="10" value="4"></div>
+      <div class="field"><label>Проверка прошлых прогнозов</label><select id="aProof"><option value="1">Проверять и делать ролики «ACERTAMOS» для сбывшихся</option><option value="0">Не проверять</option></select></div>
       <div class="field"><label>Качество</label><select id="aQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
     </div>
-    <div class="hint" style="margin-top:12px">Ключ Anthropic (из «Нарезки стримов») — для умных сценариев новостей. Ключ ElevenLabs (из «Локализации») — для озвучки. Без ключей ролики тоже делаются: текст на экране + музыка.</div>
+    <div class="hint" style="margin-top:12px">Голос обязателен: без ключа ElevenLabs программа не начнёт и попросит ключ (или сними галочку «С голосом»). Ключ Anthropic (из «Нарезки стримов») — для умных сценариев новостей строго по тексту статьи.</div>
     <div class="mfoot"><button class="btn primary" id="aGo" onclick="footAuto()">🚀 Запустить автопилот</button></div>
   </div>
+  <div class="card vcard"><div class="inline" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <h3 style="margin:0">🎙 Голос</h3><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> С голосом (диктор в залипалках, озвучка новостей)</label></div>
+    <div class="lgrid">
+      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">получить</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Голос диктора <span class="hint vInfo" style="margin-left:6px"></span></label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Проба</button></div></div>
+      <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом — Flash v2.5 (≈0,5 кредита за символ)</option><option value="hq">Лучше — Multilingual v2 (1 кредит за символ)</option></select></div>
+    </div><audio class="vAudio" style="display:none" controls></audio></div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
     <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
   <div id="aRes"></div>
@@ -1358,9 +1375,27 @@
     </div>
     <div class="mfoot"><button class="btn primary" id="zGo" onclick="footZalip()">🎲 Сделать залипалки</button></div>
   </div>
+  <div class="card vcard"><div class="inline" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <h3 style="margin:0">🎙 Голос</h3><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> С голосом (диктор в залипалках, озвучка новостей)</label></div>
+    <div class="lgrid">
+      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">получить</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Голос диктора <span class="hint vInfo" style="margin-left:6px"></span></label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Проба</button></div></div>
+      <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом — Flash v2.5 (≈0,5 кредита за символ)</option><option value="hq">Лучше — Multilingual v2 (1 кредит за символ)</option></select></div>
+    </div><audio class="vAudio" style="display:none" controls></audio></div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
     <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
   <div id="zRes"></div>
+</div>
+
+<div id="pageFcheck" class="page">
+  <div class="phead"><div class="pi">✅</div><div><h1>Проверка прогнозов</h1><p>Журнал всех выпущенных прогнозов. После матча агент сам сверяет прогноз с реальным счётом, а для сбывшихся делает ролик «Previsão confirmada»</p></div><div class="fgeo"><span>Страна:</span><select class="fGeoSel" onchange="footSetGeo(this.value)"></select></div></div>
+  <div class="card"><div class="fstats" id="cStats"></div>
+    <div class="mfoot" style="align-items:center"><span class="hint" style="margin:0 auto 0 0">Автопилот проверяет результаты сам при каждом запуске и сразу делает ролики-подтверждения.</span>
+      <button class="btn small" onclick="footCheck(true)">↻ Проверить результаты</button></div></div>
+  <div class="card"><div id="cList" class="hint">—</div></div>
+  <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
+    <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
+  <div id="cRes"></div>
 </div>
 
 <div id="pageFnews" class="page">
@@ -1369,11 +1404,17 @@
     <div class="inline" style="gap:10px;align-items:center"><button class="btn small" onclick="footNews()">↻ Найти новости</button><span class="hint" id="nNote" style="margin:0"></span></div>
     <div id="nList" class="hint">—</div>
     <div class="lgrid">
-      <div class="field"><label>Голос (ElevenLabs)</label><select id="nVoice"></select></div>
-      <div class="field"><label>Качество</label><select id="nQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
+      <div class="field"><label>Качество видео</label><select id="nQ"><option value="std">Обычное — быстрее</option><option value="hq">Высокое</option></select></div>
     </div>
     <div class="mfoot"><button class="btn primary" id="nGo" onclick="footNewsMake()">📰 Сделать ролики из отмеченных</button></div>
   </div>
+  <div class="card vcard"><div class="inline" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <h3 style="margin:0">🎙 Голос</h3><label class="opt"><input type="checkbox" class="cb vOn" checked onchange="vSave(this)"><span class="sw"></span> С голосом (диктор в залипалках, озвучка новостей)</label></div>
+    <div class="lgrid">
+      <div class="field"><label>Ключ ElevenLabs (<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank">получить</a>)</label><input class="vKey" type="password" autocomplete="off" placeholder="Вставь ключ — программа запомнит" onchange="vSave(this)"></div>
+      <div class="field"><label>Голос диктора <span class="hint vInfo" style="margin-left:6px"></span></label><div class="inline"><select class="vSel" onchange="vSave(this)"></select><button class="btn small" onclick="vTest(this)">▶ Проба</button></div></div>
+      <div class="field"><label>Качество голоса</label><select class="vQ" onchange="vSave(this)"><option value="eco">Эконом — Flash v2.5 (≈0,5 кредита за символ)</option><option value="hq">Лучше — Multilingual v2 (1 кредит за символ)</option></select></div>
+    </div><audio class="vAudio" style="display:none" controls></audio></div>
   <div class="card fprog" style="display:none"><div class="fprog-msg">…</div><div class="fprog-bar"><i></i></div>
     <div class="fprog-log"></div><div class="mfoot"><button class="btn small" onclick="api('/api/cancel',{})">■ Стоп</button></div></div>
   <div id="nRes"></div>
@@ -1945,7 +1986,7 @@ function clipCard(c, vertical) {
 let LIB = [], LKIND = "all", LSEL = new Set(), libLimit = 60;
 const KINDS = { all: "Все", clip: "Клипы", concat: "Склейки", split: "Сплиты", own: "Мои видео", react: "Реакции", clean: "Без метаданных", other: "Другое" };
 const KICON = { clip: "✂", concat: "⛓", split: "▤", own: "📼", clean: "🧹", other: "🎞" };
-const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fzalip: "pageFzalip", fnews: "pageFnews", fstats: "pageFstats", meta: "pageMeta", lib: "pageLib" };
+const PAGES = { main: "pageMain", react: "pageReact", own: "pageOwn", loc: "pageLoc", fauto: "pageFauto", fmatch: "pageFmatch", fzalip: "pageFzalip", fnews: "pageFnews", fcheck: "pageFcheck", fstats: "pageFstats", meta: "pageMeta", lib: "pageLib" };
 let CURPAGE = "main", OWN_INIT = false;
 function showPage(pg) {
   if (!PAGES[pg]) pg = "main";
@@ -1994,8 +2035,10 @@ async function initFoot(pg) {
   }
   if (pg === "fmatch" && !FINIT.m) { FINIT.m = 1; footFixtures(); footLoad(); }
   if (pg === "fzalip" && !FINIT.z) { FINIT.z = 1; if (!FMATCHES.length) await footFixtures(); zFillList(); }
-  if (pg === "fnews" && !FINIT.n) { FINIT.n = 1; footNews(); footVoices(); }
+  if (pg === "fnews" && !FINIT.n) { FINIT.n = 1; footNews(); }
+  footVoices();
   if (pg === "fstats" && !FINIT.s) { FINIT.s = 1; footStats(); }
+  if (pg === "fcheck") footCheck(false);
   footPollStart();
 }
 function footLeagues() {
@@ -2016,7 +2059,7 @@ async function footPoll() {
   const st = await api("/api/state").catch(() => null);
   if (!st) return;
   const box = document.querySelector("#page" + CURPAGE[0].toUpperCase() + CURPAGE.slice(1) + " .fprog");
-  const isFoot = ["zalip", "news", "autopilot"].includes(st.task);
+  const isFoot = ["zalip", "news", "autopilot", "proof"].includes(st.task);
   if (box) {
     if (st.running && isFoot) {
       box.style.display = ""; box.querySelector(".fprog-msg").textContent = st.message || "…";
@@ -2027,13 +2070,14 @@ async function footPoll() {
       box.querySelector(".fprog-bar i").style.width = st.error ? "0" : "100%";
     }
   }
-  ["aGo", "zGo", "nGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
+  ["aGo", "zGo", "nGo", "cGo"].forEach(id => { if ($(id)) $(id).disabled = !!st.running; });
   if (!st.running && st.result && st.result.kind && st.finished !== FLAST_RESULT && isFoot) {
     FLAST_RESULT = st.finished;
     const d = st.result.data, k = st.result.kind;
     if (k === "autopilot") $("aRes").innerHTML = autoReport(d);
     if (k === "zalip") $("zRes").innerHTML = vidCards(d.videos, "z", d.folder);
     if (k === "news") $("nRes").innerHTML = vidCards(d.videos, "n", d.folder);
+    if (k === "proof") { $("cRes").innerHTML = vidCards(d.videos, "c", d.folder); footCheck(false); }
   }
 }
 function capText(v) {
@@ -2056,15 +2100,40 @@ function autoReport(d) {
   return `<div class="card"><h3 style="margin:0 0 6px">Отчёт автопилота</h3>${notes}
     ${cands ? `<div class="hint" style="margin-top:8px">Лучшие матчи по интересности:</div><ul class="ffacts">${cands}</ul>` : ""}
     <div class="hint">Подписи для всех роликов — в файле «Публикация.txt» в папке дня.</div></div>` +
-    vidCards((d.predictions || []).concat(d.news || []), "a", d.folder);
+    (d.record && d.record.total ? `<div class="card hint">Счётчик для доверия: ${d.record.hits} из ${d.record.total} прогнозов сбылись (точный счёт: ${d.record.exact}).</div>` : "") +
+    vidCards((d.proofs || []).concat(d.predictions || []).concat(d.news || []), "a", d.folder);
+}
+// --- проверка прогнозов
+const CST = { exact: "✅ точный счёт", outcome: "✅ исход", miss: "❌ мимо", pending: "⏳ ждём матч", void: "— отменён", manual: "ручной, без проверки" };
+async function footCheck(run) {
+  $("cList").textContent = run ? "Проверяю результаты…" : "Загрузка…";
+  const r = run ? await api("/api/football/check", {}) : await api("/api/football/ledger");
+  if (r.error) { $("cList").textContent = r.error; return; }
+  const s = r.stats;
+  $("cStats").innerHTML = `<div><b>${s.rate != null ? pct(s.rate) : "—"}</b><span>прогнозов сбылось</span></div>
+    <div><b>${s.hits}/${s.total}</b><span>сбылось / проверено</span></div><div><b>${s.exact}</b><span>точный счёт</span></div>
+    <div><b>${s.pending}</b><span>ждут матча</span></div>`;
+  if (run) footToast(r.changed ? `Обновлено прогнозов: ${r.changed}` : "Новых результатов пока нет");
+  $("cList").innerHTML = r.items.length ? r.items.map(it => `<div class="crow"><div>${esc(it.when || (it.match_date || "").slice(0, 10) || "—")}<div class="hint" style="margin:0">прогноз от ${esc(it.made_at.slice(8, 10) + "." + it.made_at.slice(5, 7))}</div></div>
+      <div><b>${esc(it.home)} x ${esc(it.away)}</b></div><div>прогноз <b>${it.pred[0]}:${it.pred[1]}</b></div>
+      <div>${it.real ? "факт <b>" + it.real[0] + ":" + it.real[1] + "</b>" : "—"}</div>
+      <div><span class="badge b-${it.status}">${CST[it.status] || it.status}</span></div>
+      <div>${["exact", "outcome"].includes(it.status) ? (it.proof ? `<button class="btn small" onclick='api("/api/open",{path:${JSON.stringify(it.proof)},reveal:true})'>📁 Ролик готов</button>`
+        : `<button class="btn small" id="cGo" onclick='footProof(${JSON.stringify(it.key)})'>🎬 Ролик «ACERTAMOS»</button>`) : ""}</div></div>`).join("")
+    : `<div class="hint">Прогнозов пока нет. Они появятся здесь, как только автопилот или «Залипалки» выпустят первый прогноз.</div>`;
+}
+async function footProof(key) {
+  const r = await api("/api/football/proof", { key });
+  if (r.error) return vNeed(r);
+  $("cRes").innerHTML = ""; footToast("Делаю ролик-подтверждение…");
 }
 // --- автопилот
 async function footAuto() {
   const opts = { days: +$("aDays").value, scope: $("aScope").value, predictions: +$("aPred").value, variants: +$("aVar").value,
     news_min: +$("aNmin").value, news_max: +$("aNmax").value, quality: $("aQ").value,
-    zalip: +$("aPred").value > 0, news: +$("aNmax").value > 0 };
+    zalip: +$("aPred").value > 0, news: +$("aNmax").value > 0, proofs: $("aProof").value === "1" };
   const r = await api("/api/football/autopilot", { geo: FGEO, opts });
-  if (r.error) footToast(r.error); else { $("aRes").innerHTML = ""; footToast("Автопилот запущен"); }
+  if (r.error) return vNeed(r); $("aRes").innerHTML = ""; footToast("Автопилот запущен");
 }
 // --- матчи
 async function footFixtures(force) {
@@ -2107,7 +2176,7 @@ async function footZalip() {
   const manual = $("zAuto").value === "manual" || !FMATCHES[i];
   const r = await api("/api/football/zalip", { geo: FGEO, match, score: manual ? [+$("zSh").value, +$("zSa").value] : [m0.score_home, m0.score_away],
     fmt: $("zFmt").value, variants: +$("zN").value, quality: $("zQ").value });
-  if (r.error) footToast(r.error); else { $("zRes").innerHTML = ""; footToast("Делаю залипалки…"); }
+  if (r.error) return vNeed(r); $("zRes").innerHTML = ""; footToast("Делаю залипалки…");
 }
 // --- новости
 async function footNews() {
@@ -2120,17 +2189,46 @@ async function footNews() {
     <div><b>${esc(n.title)}</b><div class="src">${esc(n.sources.join(", "))} · ${n.age_h} ч назад${n.clubs.length ? " · " + esc(n.clubs.join(", ")) : ""}</div></div>
     <div style="text-align:right">🔥 ${n.score}</div></label>`).join("");
 }
-async function footVoices() {
-  const r = await api("/api/eleven_voices").catch(() => ({ voices: [] }));
-  $("nVoice").innerHTML = `<option value="">Как в «Локализации»</option>` + (r.voices || []).map(v => `<option value="${esc(v.id)}">${esc(v.name)}${v.desc ? " — " + esc(v.desc) : ""}</option>`).join("");
-  if (S && S.settings && S.settings.news_voice) $("nVoice").value = S.settings.news_voice;
+let VINFO = null;
+async function footVoices(force) {
+  if (VINFO && !force) return vDraw();
+  VINFO = await api("/api/football/voice_info").catch(() => null);
+  vDraw();
+}
+function vDraw() {
+  if (!VINFO) return;
+  const opts = (VINFO.voices || []).map(v => `<option value="${esc(v.id)}">${esc(v.name)}${v.desc ? " — " + esc(v.desc) : ""}</option>`).join("");
+  document.querySelectorAll(".vcard").forEach(c => {
+    c.querySelector(".vOn").checked = VINFO.on !== false;
+    c.querySelector(".vKey").placeholder = VINFO.has_key ? "Ключ сохранён ✓ — можно не вводить заново" : "Вставь ключ — программа запомнит";
+    c.querySelector(".vSel").innerHTML = `<option value="">Liam — энергичный диктор (по умолчанию)</option>` + opts;
+    c.querySelector(".vSel").value = VINFO.voice || "";
+    c.querySelector(".vQ").value = VINFO.quality || "eco";
+    c.querySelector(".vInfo").textContent = VINFO.has_key ? (VINFO.credits != null ? `осталось ${VINFO.credits.toLocaleString("ru")} кредитов` : "") : "⚠ нет ключа";
+    c.querySelector(".vInfo").style.color = VINFO.has_key ? "" : "#ffb86b";
+  });
+}
+async function vSave(el) {
+  const c = el.closest(".vcard");
+  const body = { foot_voice: c.querySelector(".vOn").checked, news_voice: c.querySelector(".vSel").value, foot_voice_quality: c.querySelector(".vQ").value };
+  const k = c.querySelector(".vKey").value.trim();
+  if (k) body.eleven_key = k;
+  await api("/api/settings", body);
+  if (k) { c.querySelector(".vKey").value = ""; footToast("Ключ сохранён"); await footVoices(true); }
+  else { VINFO = Object.assign(VINFO || {}, { on: body.foot_voice, voice: body.news_voice, quality: body.foot_voice_quality }); vDraw(); }
+}
+async function vTest(el) {
+  const c = el.closest(".vcard"); el.disabled = true; el.textContent = "…";
+  const r = await api("/api/football/voice_test", {});
+  el.disabled = false; el.textContent = "▶ Проба";
+  if (r.error) { footToast(r.error); return; }
+  const au = c.querySelector(".vAudio"); au.style.display = ""; au.src = media(r.file, Date.now()); au.play().catch(() => {});
 }
 async function footNewsMake() {
   const items = [...document.querySelectorAll(".nChk:checked")].map(c => FNEWS[+c.value]);
   if (!items.length) { footToast("Отметь хотя бы одну новость"); return; }
-  await api("/api/settings", { news_voice: $("nVoice").value });
   const r = await api("/api/football/news_make", { geo: FGEO, items, quality: $("nQ").value });
-  if (r.error) footToast(r.error); else { $("nRes").innerHTML = ""; footToast("Делаю новостные ролики…"); }
+  if (r.error) return vNeed(r); $("nRes").innerHTML = ""; footToast("Делаю новостные ролики…");
 }
 // --- ручной прогноз и аналитика
 function footFill(r, tableOnly) {
@@ -2178,6 +2276,13 @@ async function footPredict() {
     <ul class="ffacts">${r.facts.items.map(f => `<li>${esc(f.ru)}<br><span class="pt">${esc(f.pt)}</span></li>`).join("")}</ul>
     ${r.warnings.length ? `<div class="hint" style="color:#ffb86b">⚠ ${r.warnings.map(esc).join("<br>⚠ ")}</div>` : ""}
     <div class="mfoot"><button class="btn small" onclick="zManual()">🎲 Сделать залипалку с этим счётом</button></div>`;
+}
+function vNeed(r) {
+  footToast(r.error);
+  if (r.need_key) {
+    const c = document.querySelector("#page" + CURPAGE[0].toUpperCase() + CURPAGE.slice(1) + " .vcard");
+    if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); c.querySelector(".vKey").focus(); }
+  }
 }
 function zManual() {
   const r = FOOT_LAST; if (!r) return;
