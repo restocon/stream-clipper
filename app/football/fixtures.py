@@ -49,9 +49,16 @@ def _parse_event(e, lid):
         out[side + "_color"] = _hex(t.get("color"), "#2a6fdb" if side == "home" else "#d93a3a")
         out[side + "_color2"] = _hex(t.get("alternateColor"), "#ffffff")
         sc = teams[side].get("score")
-        out[side + "_score"] = int(sc) if str(sc or "").isdigit() and out["status"] == "post" else None
+        if isinstance(sc, dict):
+            sc = sc.get("displayValue") or sc.get("value")
+        try:
+            out[side + "_score"] = int(float(sc)) if out["status"] == "post" and sc not in (None, "") else None
+        except (TypeError, ValueError):
+            out[side + "_score"] = None
     odds = None
     for o in c.get("odds") or []:
+        if not isinstance(o, dict):
+            continue
         h = _dec_from_american((o.get("homeTeamOdds") or {}).get("moneyLine"))
         a = _dec_from_american((o.get("awayTeamOdds") or {}).get("moneyLine"))
         d = _dec_from_american((o.get("drawOdds") or {}).get("moneyLine"))

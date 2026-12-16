@@ -16,6 +16,7 @@ import re
 
 from . import fixtures as FX
 from . import news as NW
+from . import results as RS
 from . import zalip as ZL
 from .leagues import GEOS, LEAGUES
 from .predictor import get_predictor
@@ -118,11 +119,30 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
     out_dir = os.path.join(out_root, "Футбол", g["name"], today)
     os.makedirs(out_dir, exist_ok=True)
     hist, hist_path = _history(data_dir)
+    from . import voice as VC
+    vcfg = VC.voice_cfg(settings, data_dir, required=settings.get("foot_voice", True))
     report = {"geo": geo, "date": today, "folder": out_dir, "predictions": [], "news": [], "notes": []}
     rng = random.Random()
 
+    # 0) проверяем прошлые прогнозы и делаем ролики «ACERTAMOS» для сбывшихся
+    if opts.get("proofs", True):
+        progress("Проверяю прошлые прогнозы…", 0.01)
+        RS.check(data_dir, log)
+        items = RS.load(data_dir)
+        todo = [i for i in items if i["status"] in ("exact", "outcome") and not i.get("proof")]
+        report["proofs"] = []
+        for it in todo[:3]:
+            path = os.path.join(out_dir, f"Подтверждение - {safe(it['home'], 20)} x {safe(it['away'], 20)}.mp4")
+            log(f"Прогноз сбылся: {it['home']} x {it['away']} — делаю ролик-подтверждение")
+            r = RS.make_proof_video(it, items, path, dict(settings, quality=quality), data_dir,
+                                    progress=lambda msg, p=None: progress(msg, 0.01 + 0.04 * (p or 0)))
+            it["proof"] = path
+            RS.save(data_dir, items)
+            report["proofs"].append(r)
+        report["record"] = RS.stats(RS.load(data_dir))
+
     if do_pred:
-        progress("Ищу ближайшие матчи…", 0.02)
+        progress("Ищу ближайшие матчи…", 0.05)
         analyzed, note = analyze_fixtures(geo, data_dir, days, opts.get("scope", "auto"), log)
         if note:
             report["notes"].append(note)
@@ -146,9 +166,10 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
             path = os.path.join(out_dir, name)
             log(f"Залипалка: {m['home']} x {m['away']} → {m['score']} ({ZL.FORMATS[f].split(' — ')[0]})")
             r = ZL.make_video(m, (m["score_home"], m["score_away"]), path, fmt=f, lang=g["lang"], quality=quality,
-                              theme=(len(hist.get("formats", [])) * 5 + i) % len(ZL.THEMES),
+                              theme=(len(hist.get("formats", [])) * 5 + i) % len(ZL.THEMES), voice=vcfg,
                               progress=lambda msg, p=None, b=base, s=span: progress(f"{m['home']} x {m['away']}: {msg}", b + s * (p or 0)))
             cap = zalip_caption(m, r, g["lang"])
+            RS.record(data_dir, m, path, geo)
             report["predictions"].append(dict(r, match=f"{m['home']} x {m['away']}", league=m["league_name"], when=m["when"],
                                               probs=m["probs"], why=m["why"], caption=cap))
             hist.setdefault("formats", []).append(f)
@@ -166,17 +187,20 @@ def run(geo, out_root, data_dir, settings, opts=None, log=print, progress=lambda
             path = os.path.join(out_dir, f"Новость {i + 1:02d} - {safe(it['title'], 50)}.mp4")
             log(f"Новость: {it['title']} ({it['source']})")
             try:
-                r = NW.make_news_video(it, path, geo, dict(settings, quality=quality),
+                r = NW.make_news_video(it, path, geo, dict(settings, quality=quality, _data_dir=data_dir),
                                        progress=lambda msg, p=None, b=base, s=span: progress(msg, b + s * (p or 0)))
             except Exception as e:
+                if "ElevenLabs" in str(e):
+                    raise
                 log(f"Новость пропущена: {e}")
+                report["notes"].append(f"Новость пропущена: {it['title'][:60]} — {e}")
                 continue
             report["news"].append(r)
             hist.setdefault("news", []).append(it["link"])
 
     # подписи для публикации
     lines = []
-    for r in report["predictions"]:
+    for r in report.get("proofs", []) + report["predictions"]:
         c = r["caption"]
         lines += [f"=== {os.path.basename(r['file'])}", c["title"], c["description"], " ".join("#" + h for h in c["hashtags"]), ""]
     for r in report["news"]:

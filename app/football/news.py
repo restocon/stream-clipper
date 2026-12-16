@@ -351,26 +351,19 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
         sc = write_script(item, art, geo, (settings.get("api_key") or "").strip() or None)
         lang = GEOS[geo]["lang"]
 
-        # озвучка
-        voice_path, words, vdur = None, [], 0.0
-        key = (settings.get("eleven_key") or "").strip()
-        if key:
+        # озвучка (обязательна, если не выключена галочкой «С голосом»)
+        from . import voice as VC
+        cfg = VC.voice_cfg(settings, settings.get("_data_dir"), required=settings.get("foot_voice", True))
+        vclip, words, vdur = None, [], 0.0
+        if cfg:
             prog("Озвучка…", 0.3)
             try:
-                import sys
-                sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-                from clipper import voiceover as vo
-                voice = settings.get("news_voice") or settings.get("eleven_voice") or vo.VOICES[0][0]
-                audio, words = vo.tts(sc["script"], voice, settings.get("news_quality", "eco"), lang, key)
-                voice_path = os.path.join(tmp, "voice.mp3")
-                with open(voice_path, "wb") as f:
-                    f.write(audio)
-                vdur = words[-1]["end"] if words else 0
+                vclip, words = VC.say(sc["script"], cfg, lang)
             except Exception as e:
-                print("Озвучка не получилась:", e)
-                voice_path = None
+                raise RuntimeError(f"ElevenLabs не озвучил новость: {e}")
+            vdur = words[-1]["end"] if words else len(vclip) / VC.SR
         lead = 1.2
-        if not voice_path:
+        if vclip is None:
             vdur = max(14.0, min(30.0, len(sc["script"].split()) / 2.6))
             words = _est_words(sc["script"], vdur)
         total = lead + vdur + 2.2
@@ -438,10 +431,8 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
         # звук: голос + тихая музыкальная подложка
         bed = zalip.synth_audio([], total, rng, [], total + 10, True) * 0.18
         mix = bed
-        if voice_path:
-            raw = subprocess.run(["ffmpeg", "-v", "error", "-i", voice_path, "-ac", "1", "-ar", str(zalip.SR), "-f", "f32le", "-"],
-                                 capture_output=True, **({"creationflags": 0x08000000} if os.name == "nt" else {})).stdout
-            v = np.frombuffer(raw, np.float32)
+        if vclip is not None:
+            v = vclip
             i0 = int(lead * zalip.SR)
             mix = np.zeros(max(len(bed), i0 + len(v)), np.float32)
             mix[:len(bed)] += bed
@@ -501,7 +492,7 @@ def make_news_video(item, out_path, geo="BR", settings=None, progress=None, seed
             shutil.copy(shot, tmp_keep) if has_shot else None
         return {"file": out_path, "title": sc.get("title"), "description": sc.get("description"), "hashtags": sc.get("hashtags"),
                 "hook": sc.get("hook"), "script": sc.get("script"), "facts": facts, "source": item["source"],
-                "link": item["link"], "screenshot": bool(has_shot), "voice": bool(voice_path), "script_by": sc.get("by"),
+                "link": item["link"], "screenshot": bool(has_shot), "voice": vclip is not None, "script_by": sc.get("by"),
                 "duration": round(total, 1)}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -54,6 +54,15 @@ TEXT = {
         "cta": ["Comenta seu palpite!", "Concorda? Comenta aí!", "Qual vai ser o placar real?", "Segue pra ver o resultado real"],
         "probs": "Chances: {h} {ph}% · Empate {pd}% · {a} {pa}%",
         "based": "Simulação baseada em estatística", "plinko_round": "Rodada {n}",
+        "v_intro": ["Daqui a pouco tem {h} contra {a}. Vamos simular e ver o resultado!",
+                    "{h} e {a} se enfrentam em breve. Será que a física acerta o placar?",
+                    "Jogão chegando: {h} contra {a}. Bora ver quem vence na simulação!",
+                    "Quem leva {h} contra {a}? Deixa a física decidir!",
+                    "Tá chegando {h} contra {a}! Vamos ver o que a simulação diz."],
+        "v_goal": ["Gol do {t}!", "Gooool do {t}!", "É gol do {t}!", "Golaço do {t}!", "{t} marca!"],
+        "v_final": ["Fim de jogo! {h} {sh}, {a} {sa}. E aí, concorda? Comenta seu palpite!",
+                    "Acabou! Placar da simulação: {h} {sh} a {sa} {a}. Qual é o seu palpite?",
+                    "Apita o árbitro! {h} {sh}, {a} {sa}. Será que vai ser assim no jogo de verdade?"],
     },
 }
 
@@ -796,7 +805,7 @@ def _ffmpeg_writer(path, tmp, fps, audio, w, h, quality):
 
 def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", seed: int | None = None,
                lang: str = "pt", music: bool = True, quality: str = "std", progress=None, duration: float | None = None,
-               theme: int | None = None):
+               theme: int | None = None, voice: dict | None = None):
     """match: home, away (+ _abbr, _color, _color2, league, when, probs). score: (голы хозяев, голы гостей).
     Возвращает словарь с описанием получившегося варианта."""
     if cv2 is None:
@@ -839,6 +848,36 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
     if got != (gh, ga):
         raise RuntimeError(f"сценарий дал {got} вместо {(gh, ga)}")
 
+    # ---- диктор: подводка, голы, итог ----
+    narration = []
+    if voice:
+        from . import voice as VC
+        T = TEXT[lang]
+        h, a = match["home"], match["away"]
+        prog("Озвучка диктора…", 0.04)
+        intro, _ = VC.say(rng.choice(T["v_intro"]).format(h=h, a=a), voice, lang)
+        narration.append((0.35, intro))
+        busy = 0.35 + len(intro) / SR
+        cache = {}
+        for tg, team in goals_tl:
+            line = rng.choice(T["v_goal"]).format(t=h if team == 0 else a)
+            if line not in cache:
+                cache[line] = VC.say(line, voice, lang)[0]
+            clip = cache[line]
+            t0 = max(tg + 0.05, busy + 0.1)
+            if t0 - tg > 1.6:
+                continue  # гол сразу после подводки — пропускаем, чтобы голос не опаздывал
+            narration.append((t0, clip))
+            busy = t0 + len(clip) / SR
+        fin, _ = VC.say(rng.choice(T["v_final"]).format(h=h, a=a, sh=gh, sa=ga), voice, lang)
+        t_fin = max(t_wh + 0.25, busy + 0.1)
+        narration.append((t_fin, fin))
+        need = t_fin + len(fin) / SR + 0.8
+        if need > t_end:  # продлеваем финальную заставку под фразу
+            extra = int((need - t_end) * fps) + 1
+            frames = list(frames) + [frames[-1]] * extra
+            t_end = len(frames) / fps
+
     tmp = tempfile.mkdtemp(prefix="zalip_")
     try:
         os.makedirs(os.path.join(tmp, "fonts"), exist_ok=True)
@@ -850,6 +889,14 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
         with open(os.path.join(tmp, "over.ass"), "w", encoding="utf-8") as f:
             f.write(ass)
         audio = synth_audio(events, t_end, rng, [t for t, _ in goals_tl], t_wh, music)
+        if narration:
+            audio = audio * 0.5
+            for t0, clip in narration:
+                i = int(t0 * SR)
+                j = min(len(audio), i + len(clip))
+                if i < j:
+                    audio[i:j] += clip[: j - i] * 1.0
+            audio = audio / (np.max(np.abs(audio)) or 1) * 0.9
         write_wav(os.path.join(tmp, "a.wav"), audio)
 
         bg = make_bg(theme, rng)
@@ -883,6 +930,7 @@ def make_video(match: dict, score: tuple, out_path: str, fmt: str = "random", se
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return {"file": out_path, "format": fmt, "format_name": FORMATS[fmt], "theme": theme["name"], "hook": hook,
+            "voice": bool(narration),
             "cta": cta, "duration": round(t_end, 1), "score": f"{gh}-{ga}", "goals_at": [round(t, 1) for t, _ in goals_tl]}
 
 
