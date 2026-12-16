@@ -85,17 +85,19 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $repo = "${{ github.repository }}"
-          $ff = Get-ChildItem build/_cache -Filter "ffmpeg-*.zip" | Select-Object -First 1
-          if (-not $ff) { Write-Host "ffmpeg не найден в кэше — пропускаю"; exit 0 }
+          $ffs = @(Get-ChildItem build/_cache -Filter "ffmpeg-*.zip")
+          if (-not $ffs) { Write-Host "ffmpeg не найден в кэше — пропускаю"; exit 0 }
           gh release view build-deps --repo $repo *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create build-deps --repo $repo --prerelease --title "Файлы для сборки (не для пользователей)" `
               --notes "Копии сторонних файлов, которые нужны build/build_portable.ps1. Скачивать не нужно — программа лежит в обычных релизах."
           }
           $assets = gh release view build-deps --repo $repo --json assets --jq '.assets[].name'
-          if ($assets -notcontains $ff.Name) {
-            gh release upload build-deps $ff.FullName --repo $repo
-          } else { Write-Host "Копия $($ff.Name) уже есть" }
+          foreach ($ff in $ffs) {
+            if ($assets -notcontains $ff.Name) {
+              gh release upload build-deps $ff.FullName --repo $repo
+            } else { Write-Host "Копия $($ff.Name) уже есть" }
+          }
 
       - name: Тестовая сборка — приложить архив к запуску
         if: steps.ver.outputs.tag == ''
