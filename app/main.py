@@ -1509,6 +1509,52 @@ def history():
     return out[:30]
 
 
+
+# ---------- футбол: агент-аналитик прогнозов ----------
+def football_info(geo="BR"):
+    from football import get_predictor
+    from football.data import LEAGUES, display
+    pr = get_predictor(geo, DATA)
+    return {"geo": geo, "leagues": {k: v["name"] for k, v in LEAGUES.items()},
+            "teams": [{"id": t, "name": display(t)} for t in pr.teams()],
+            "table": [dict(r, name=display(r["team"])) for r in pr.table()],
+            "data_until": str(pr.matches[-1].date), "source": pr.source, "season": pr.season}
+
+
+def football_predict(req):
+    from football import get_predictor
+    geo = req.get("geo") or "BR"
+    odds = req.get("odds")
+    if odds:
+        try:
+            odds = tuple(float(str(x).replace(",", ".")) for x in odds)
+            if len(odds) != 3 or min(odds) <= 1.0:
+                odds = None
+        except (TypeError, ValueError):
+            odds = None
+    res = get_predictor(geo, DATA).predict(req.get("home") or "", req.get("away") or "", odds)
+    res["geo"] = geo
+    res["made_at"] = time.strftime("%Y-%m-%d %H:%M")
+    if req.get("save"):
+        d = os.path.join(settings["output_dir"], "Футбол", "Прогнозы")
+        os.makedirs(d, exist_ok=True)
+        fn = os.path.join(d, f"{time.strftime('%Y-%m-%d')}_{_safe_name(res['home_name'], 24)}_vs_{_safe_name(res['away_name'], 24)}.json")
+        with open(fn, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=2)
+        res["saved"] = fn
+    return res
+
+
+def football_backtest(geo="BR"):
+    from football import backtest as bt
+    rows = bt.run(geo, (2023, 2030), DATA)
+    seasons = sorted({r[0].season for r in rows})
+    out = {"seasons": [seasons[0], seasons[-1]], "model": bt.evaluate(rows, use_market=False),
+           "with_odds": bt.evaluate(rows, use_market=True), "market": bt.evaluate_market(rows),
+           "baseline": bt.baseline(rows)}
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1582,6 +1628,12 @@ class Handler(BaseHTTPRequestHandler):
             st["update"]["can_auto"] = bool(update_check.update_info.get("zip_url"))
             st["update"]["status"] = dict(updater.status)
             return self._json(st)
+        if u.path == "/api/football/info":
+            try:
+                return self._json(football_info(qs.get("geo", ["BR"])[0]))
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"error": f"Не удалось загрузить базу матчей: {e}"})
         if u.path == "/api/library":
             return self._json(library())
         if u.path == "/thumb":
@@ -1661,6 +1713,32 @@ class Handler(BaseHTTPRequestHandler):
                 settings["theme"] = "jungle"
             save_settings(settings)
             return self._json({"ok": True})
+
+        if u.path == "/api/football/predict":
+            try:
+                return self._json(football_predict(data))
+            except ValueError as e:
+                return self._json({"error": str(e)})
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"error": f"Ошибка прогноза: {e}"})
+        if u.path == "/api/football/update":
+            from football import get_predictor
+            from football.data import update_matches
+            geo = data.get("geo") or "BR"
+            try:
+                n = update_matches(geo, DATA)
+                get_predictor(geo, DATA, refresh=True)
+                return self._json(dict(football_info(geo), updated=n))
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"error": f"Не удалось скачать базу: {e}. Работаю на прежней."})
+        if u.path == "/api/football/backtest":
+            try:
+                return self._json(football_backtest(data.get("geo") or "BR"))
+            except Exception as e:
+                traceback.print_exc()
+                return self._json({"error": f"Ошибка проверки: {e}"})
 
         if u.path == "/api/start":
             raw_list = data.get("sources") or [data.get("source") or ""]
